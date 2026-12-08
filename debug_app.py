@@ -338,9 +338,9 @@ def run_test():
             )
             # Match ComfyUI's stock still-image path: repeat to a complete
             # temporal block and retain the first real frame after pre-padding.
-            decoded = model._finalize(
-                raw[:, :, plan.pre_padding:plan.pre_padding + 1]
-            ).float()
+            # _tiled_decode already applies the requested frame slice per tile.
+            # Slicing by pre_padding again would produce an empty temporal axis.
+            decoded = model._finalize(raw).float()
             del z, clip, raw
             decoded = ((decoded + 1.0) * 0.5).clamp_(0.0, 1.0)
         torch.cuda.synchronize()
