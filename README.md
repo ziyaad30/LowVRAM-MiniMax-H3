@@ -4,7 +4,7 @@ A standalone Flask application for MiniMax-H3 FL2VA (joint video and audio gener
 
 ## Current status
 
-The standalone Flask interface, job manager, block-level progress/cancellation, Q3_K streamed transformer core, Qwen/ClipProj text conditioning, LightVAE-Lite video decoder, and CPU-first stereo AudioVAE decoder have been ported.
+The standalone Flask interface, job manager, block-level progress/cancellation, Q3_K streamed transformer core, Qwen/ClipProj text conditioning, and CPU-first stereo AudioVAE decoder have been ported. The exact INT8 ConvRot video VAE checkpoint is configured, but its matching standalone decoder path is not ported yet.
 
 **The full checkpoint run has not yet been validated in this new repository.** Generation is enabled only when all local model/toolchain prerequisites are detected; the first run performs the actual checkpoint preflight. The working ComfyUI implementation in [my-h3-tests](https://github.com/ziyaad30/my-h3-tests/tree/ComfyUI-H3) remains the behavioral reference and is not modified by this project.
 
@@ -14,7 +14,7 @@ The standalone Flask interface, job manager, block-level progress/cancellation, 
 - Preserve joint video/audio denoising and separate video/audio latent outputs.
 - Keep the Q3_K GGUF checkpoint memory-mapped; do not load the complete transformer into RAM or VRAM.
 - Stage one active transformer block on CUDA at a time; stream matrix weight tiles.
-- Decode video with CPU-resident LightVAE-Lite weights and one active decoder block on CUDA.
+- Keep the supplied INT8 ConvRot LightVAE checkpoint in its original quantized form; do not load its INT8 tensors as ordinary floating-point Linear weights.
 - Decode stereo audio on CPU by default to avoid competing for the 4 GB GPU.
 - Measure CUDA allocated/reserved peaks and streamed tile working sets.
 - Do not silently change model quality, sampler behavior, or denoising evaluation count.
@@ -34,6 +34,8 @@ The application uses fixed paths in `management/settings.py`, matching the local
 | H3 FP32 audio decoder | `models\vae\minimax_h3_audio_vae_fp32.safetensors` |
 
 Model weights are not included in this repository. The paths are defined directly in `management/settings.py`; no environment variables are required. Change those constants there only if your model folder is somewhere else.
+
+**Video VAE compatibility note:** the configured `minimax_h3_lightvae_lite_vae_int8_convrot.safetensors` is the combined H3 LightVAE-Lite INT8 ConvRot checkpoint (about 1.04 GB). Its tensors use the newer `decoder.x_embedder` / `decoder.transformer_blocks.*.attn.to_qkv` layout with INT8 weights, row scales, and ComfyUI quantization metadata. The earlier standalone LightVAE port in this repository expects a different FP16 decoder checkpoint layout. The preflight now detects this difference and deliberately blocks generation until the matching INT8 ConvRot decoder is implemented. Merely changing the filename/path would not make the old loader compatible.
 
 ### Qwen download
 
@@ -70,8 +72,9 @@ The existing ComfyUI FL2VA implementation has a recorded successful run on a GTX
 ## Roadmap
 
 1. Standalone application and diagnostics — implemented.
-2. Standalone streamed transformer, Qwen conditioning, and VAE decoder ports — implemented; local parity still required.
-3. Full Q3_K checkpoint preflight and one-step parity against the reference.
-4. Full FL2VA sampling parity and complete video/audio MP4 output test on the GTX 1650.
-5. Measure and optimize peak host RAM, CUDA memory, and elapsed time without reducing output quality.
-6. Add image-to-video endpoint conditioning after text-to-video is validated.
+2. Standalone streamed transformer, Qwen conditioning, and FP32 AudioVAE port — implemented; local parity still required.
+3. Port the actual INT8 ConvRot LightVAE-Lite decoder and verify parity against the reference.
+4. Full Q3_K checkpoint preflight and one-step parity against the reference.
+5. Full FL2VA sampling parity and complete video/audio MP4 output test on the GTX 1650.
+6. Measure and optimize peak host RAM, CUDA memory, and elapsed time without reducing output quality.
+7. Add image-to-video endpoint conditioning after text-to-video is validated.
