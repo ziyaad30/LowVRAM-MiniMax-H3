@@ -327,9 +327,11 @@ def run_test():
             )
             clip = z.expand(-1, -1, plan.chunk_tokens, -1, -1)
             raw = model._decode_pixels(clip)
-            decoded = model._finalize(
-                raw[:, :, plan.pre_padding:plan.pre_padding + 1]
-            ).float()
+            # ComfyUI's single-image workaround repeats the one latent
+            # across the temporal block and keeps the FIRST decoded frame.
+            # Do not select plan.pre_padding here: that selects frame 3 and
+            # produces a different temporal position than the reference path.
+            decoded = model._finalize(raw[:, :, :1]).float()
             del z, clip, raw
             decoded = ((decoded + 1.0) * 0.5).clamp_(0.0, 1.0)
         torch.cuda.synchronize()
