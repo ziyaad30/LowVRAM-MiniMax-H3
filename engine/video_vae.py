@@ -26,8 +26,13 @@ def _streaming_decoder_forward(self, x):
     del registers
     self.pos_embed.to(device=device)
     try:
-        ids = token_ids((frames, height, width), device, torch.float32)
-        suffix = torch.zeros(1 + self.num_register_tokens, 3, device=device, dtype=ids.dtype)
+        # Match ViTDecoder.forward exactly: this H3 decoder uses 2D
+        # spatial RoPE, not temporal+spatial coordinates. Including the
+        # singleton temporal axis corrupts the rotary positions and produces
+        # a visibly tiled/repeated image.
+        axes = self.pos_embed.axes
+        ids = token_ids((frames, height, width)[-axes:], device, torch.float32)
+        suffix = torch.zeros(1 + self.num_register_tokens, axes, device=device, dtype=ids.dtype)
         rope = self.pos_embed(torch.cat([ids, suffix], dim=0))
     finally:
         self.pos_embed.to(device="cpu")
