@@ -95,26 +95,28 @@ class H3Pipeline:
                 raise GenerationCancelled("Generation cancelled at a transformer-block boundary.")
             if progress_callback is not None:
                 progress_callback(completed, total)
-        sampled = model.generate(
-            text_states=text_states,
-            width=width,
-            height=height,
-            frames=frames,
-            fps=fps,
-            steps=steps,
-            seed=seed,
-            video_shift=video_shift,
-            audio_shift=audio_shift,
-            sampler=sampler,
-            progress_callback=report_progress,
-        )
+        try:
+            sampled = model.generate(
+                text_states=text_states,
+                width=width,
+                height=height,
+                frames=frames,
+                fps=fps,
+                steps=steps,
+                seed=seed,
+                video_shift=video_shift,
+                audio_shift=audio_shift,
+                sampler=sampler,
+                progress_callback=report_progress,
+            )
+        finally:
+            # Never retain the transformer between requests, including failed
+            # or cancelled sampling runs. The VAE stages start only after this
+            # mapping and its CPU block descriptors have been released.
+            self.close()
+            del model
+            gc.collect()
         del text_states
-        # The FL2VA GGUF mapping and CPU block descriptors are no longer needed
-        # once sampling has returned latents. Release them before loading the
-        # much larger video VAE and materializing decoded frames.
-        self.close()
-        del model
-        gc.collect()
         if self._cancel_event.is_set():
             raise GenerationCancelled("Generation cancelled after FL2VA sampling.")
 
