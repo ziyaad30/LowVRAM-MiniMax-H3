@@ -1188,12 +1188,12 @@ class AutoencoderKLH3Image(nn.Module):
         return self.decoder(z)
 
     def _tiled_moments(self, x: torch.Tensor) -> torch.Tensor:
-        return tiled_moments(x, self._encode_moments, self.patch_size,
-                             self.tile_size, self.tile_blend)
+        """Compatibility name; encode the complete image in one pass."""
+        return self._encode_moments(x)
 
     def _tiled_decode(self, z: torch.Tensor) -> torch.Tensor:
-        return tiled_canvas(z, self._decode_pixels, self.patch_size,
-                            self.tile_size, self.tile_blend)
+        """Compatibility name; decode the complete latent grid in one pass."""
+        return self._decode_pixels(z)
 
     def encode_pixels_to_latents(self, pixels: torch.Tensor) -> torch.Tensor:
         """``[B, 3, H, W]`` in [-1, 1] -> the normalized canonical latent.
@@ -1203,7 +1203,7 @@ class AutoencoderKLH3Image(nn.Module):
         x = pixels.to(self.device, self.dtype)
         x = ((x + 1.0) * 0.5 - self.pixel_mean.to(x)) / self.pixel_std.to(x)
 
-        moments = self._tiled_moments(x).float()
+        moments = self._encode_moments(x).float()
         mean, logvar = moments.chunk(2, dim=1)
         noise = torch.randn(mean.shape, device=mean.device, dtype=mean.dtype,
                             generator=torch.Generator(device=mean.device)
@@ -1217,7 +1217,7 @@ class AutoencoderKLH3Image(nn.Module):
         """Normalized canonical latent -> pixels clamped to [-1, 1]."""
         z = latents.to(self.device, self.dtype)
         z = z * self.latents_std.to(z) + self.latents_mean.to(z)
-        pixels = self._tiled_decode(z)
+        pixels = self._decode_pixels(z)
         pixels = (pixels * self.pixel_std.to(pixels) + self.pixel_mean.to(pixels)) * 2.0 - 1.0
         return pixels.clamp(-1.0, 1.0)
 
