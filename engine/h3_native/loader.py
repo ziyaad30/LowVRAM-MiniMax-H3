@@ -80,7 +80,12 @@ def load_codec(vae_path, device, *, what, construct: Callable, dtype=None,
             module.load_quantized(QuantizedTensor(tensor, "TensorWiseINT8Layout", params))
             quantized_keys.add(key)
         else:
-            if tensor.is_floating_point(): tensor = tensor.to(dtype=dtype or torch.float16)
+            if tensor.is_floating_point():
+                tensor = tensor.to(dtype=dtype or torch.float16)
+                # Replace the source tensor immediately. Keeping every FP32 source
+                # alive until the whole checkpoint is converted doubles the host-RAM
+                # peak during VAE loading.
+                state[key] = tensor
             nonquantized[key] = tensor
     if scales: raise RuntimeError(f"orphan INT8 scales: {list(scales)[:4]}")
     if not convrot_count: raise RuntimeError("No ConvRot profiles were found in the INT8 VAE.")
