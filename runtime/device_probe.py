@@ -122,42 +122,12 @@ def _probe_video_vae(path: Path) -> dict[str, Any]:
     return result
 
 
-def _probe_video_vae_encoder(path: Path) -> dict[str, Any]:
-    result = _file_status(path, "Original MiniMax H3 video VAE encoder checkpoint")
-    if not result["exists"]:
-        result.update({"compatible": False, "format": "missing",
-                       "reason": "I2V needs the original H3 video VAE encoder; the configured LightVAE file is decoder-only."})
-        return result
-    try:
-        from safetensors import safe_open
-        with safe_open(str(path), framework="pt", device="cpu") as handle:
-            keys = set(handle.keys())
-        required = {
-            "encoder.conv_in.weight",
-            "encoder.down.0.block.1.norm1.weight",
-            "encoder.down.0.block.1.conv1.weight",
-        }
-        missing = sorted(required - keys)
-        result.update({
-            "compatible": not missing,
-            "format": "Original H3 video VAE encoder" if not missing else "incomplete H3 video VAE encoder",
-            "tensor_count": len(keys),
-        })
-        if missing:
-            result["reason"] = f"Encoder checkpoint is missing required tensors: {missing[:4]}"
-    except Exception as exc:
-        result.update({"compatible": False, "format": "unreadable",
-                       "reason": f"{type(exc).__name__}: {exc}"})
-    return result
-
-
 def collect_device_status(
     model_path: Path,
     qwen_path: Path | None = None,
     projection_path: Path | None = None,
     video_vae_path: Path | None = None,
     audio_vae_path: Path | None = None,
-    video_vae_encoder_path: Path | None = None,
 ) -> dict[str, Any]:
     return {
         "torch": _probe_torch(),
@@ -168,9 +138,6 @@ def collect_device_status(
         "qwen": _file_status(qwen_path, "Qwen3-VL-4B-Instruct GGUF"),
         "clip_projection": _file_status(projection_path, "MiniMax H3 ClipProj-v3.1 safetensors"),
         "video_vae": _probe_video_vae(video_vae_path) if video_vae_path is not None else {
-            "configured": False, "exists": False, "compatible": False
-        },
-        "video_vae_encoder": _probe_video_vae_encoder(video_vae_encoder_path) if video_vae_encoder_path is not None else {
             "configured": False, "exists": False, "compatible": False
         },
         "audio_vae": _file_status(audio_vae_path, "MiniMax H3 FP32 audio decoder safetensors"),
