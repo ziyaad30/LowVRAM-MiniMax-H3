@@ -166,7 +166,7 @@ class StandaloneH3Model:
                 # The GGUF is mmap-backed. On Windows, pages touched during each
                 # transformer pass can accumulate in the process working set and
                 # starve the desktop. Evict those mapped pages periodically.
-                trim_working_set=True,
+                trim_working_set=bool(trim_working_set),
                 trim_interval_blocks=int(trim_interval_blocks),
                 print_block_progress=True,
                 print_memory_stats=False,
