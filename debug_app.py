@@ -194,20 +194,22 @@ def run_test():
             array = np.asarray(image, dtype=np.uint8).copy()
 
         model = get_model()
-        pixels = torch.from_numpy(array).permute(2, 0, 1).unsqueeze(0).float()
-        pixels = (pixels / 127.5 - 1.0).to("cuda", dtype=torch.float16)
+        # Match ComfyUI's one-image path exactly: uint8 RGB -> float32 [0,1],
+        # ImageNet normalization, one-frame encoder path, then keep only the final
+        # temporal posterior cell (the image codec's canonical single-frame latent).
+        pixels = torch.from_numpy(array).permute(2, 0, 1).unsqueeze(0).unsqueeze(2)
         del array, image
-        print(f"[DEBUG VAE] Encoding image {width}x{height}", flush=True)
+        print(f"[DEBUG VAE] Encoding ONE image {width}x{height}", flush=True)
         model.encoder.to("cuda")
         try:
             with torch.inference_mode():
-                # The decoder defines model.device (CPU by design); explicitly keep
-                # the image and encoder activations on CUDA during this encode test.
-                x = pixels.unsqueeze(2)
-                x = ((x + 1.0) * 0.5 - model.pixel_mean.to(device="cuda", dtype=x.dtype)) / model.pixel_std.to(device="cuda", dtype=x.dtype)
+                x = pixels.to(device="cuda", dtype=torch.float32).div_(255.0)
+                x = (x - model.pixel_mean.to(device="cuda")) / model.pixel_std.to(device="cuda")
+                x = x.to(dtype=torch.float16)
                 moments = model._tiled_moments(x).float()
+                moments = moments[:, :, -1:]  # ComfyUI _encode(): single-image temporal trim
                 mean = moments[:, :24]
-                latent = ((mean - model.latents_mean.to(mean)) / model.latents_std.to(mean))
+                latent = (mean - model.latents_mean.to(mean)) / model.latents_std.to(mean)
                 latent = latent.detach().to("cpu", dtype=torch.float32).contiguous()
                 del x, moments, mean
         finally:
