@@ -13,7 +13,7 @@ from .audio_vae import H3AudioDecoder
 from .media import mux_video_audio
 from .model import GenerationCancelled, StandaloneH3Model
 from .text_encoder import encode_prompt
-from .video_vae import H3VideoDecoder
+from .video_vae import H3ImageConditionEncoder, H3VideoDecoder
 
 
 class H3Pipeline:
@@ -76,6 +76,7 @@ class H3Pipeline:
         sampler: str = "res_multistep",
         trim_working_set: bool = True,
         trim_interval_blocks: int = 10,
+        image_path: str | Path | None = None,
         progress_callback: Callable[[int, int], None] | None = None,
     ) -> dict:
         if self._cancel_event.is_set():
@@ -91,6 +92,15 @@ class H3Pipeline:
         )
         if self._cancel_event.is_set():
             raise GenerationCancelled("Generation cancelled after prompt encoding.")
+        keyframes = []
+        if image_path:
+            image_encoder = H3ImageConditionEncoder(self.video_vae_path)
+            try:
+                image_latent = image_encoder.encode(image_path, width, height)
+                keyframes.append({"latent": image_latent, "resolved_frame_index": 0})
+                print("[H3 I2V] First-frame conditioning is ready.", flush=True)
+            finally:
+                image_encoder.close()
         model = self._get_model()
         def report_progress(completed: int, total: int) -> None:
             if self._cancel_event.is_set():
@@ -109,6 +119,7 @@ class H3Pipeline:
                 video_shift=video_shift,
                 audio_shift=audio_shift,
                 sampler=sampler,
+                keyframes=keyframes,
                 trim_working_set=trim_working_set,
                 trim_interval_blocks=trim_interval_blocks,
                 progress_callback=report_progress,
@@ -120,7 +131,7 @@ class H3Pipeline:
             self.close()
             del model
             gc.collect()
-        del text_states
+        del text_states, keyframes
         if self._cancel_event.is_set():
             raise GenerationCancelled("Generation cancelled after FL2VA sampling.")
 
