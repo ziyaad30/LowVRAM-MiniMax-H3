@@ -24,6 +24,7 @@ class H3Pipeline:
         qwen_path: str | Path,
         clip_projection_path: str | Path,
         video_vae_path: str | Path,
+        video_vae_encoder_path: str | Path,
         audio_vae_path: str | Path,
         output_dir: str | Path,
         qwen_gpu_layers: int = -1,
@@ -32,6 +33,7 @@ class H3Pipeline:
         self.qwen_path = Path(qwen_path).expanduser()
         self.clip_projection_path = Path(clip_projection_path).expanduser()
         self.video_vae_path = Path(video_vae_path).expanduser()
+        self.video_vae_encoder_path = Path(video_vae_encoder_path).expanduser()
         self.audio_vae_path = Path(audio_vae_path).expanduser()
         self.output_dir = Path(output_dir).expanduser()
         self.qwen_gpu_layers = int(qwen_gpu_layers)
@@ -94,7 +96,7 @@ class H3Pipeline:
             raise GenerationCancelled("Generation cancelled after prompt encoding.")
         keyframes = []
         if image_path:
-            image_encoder = H3ImageConditionEncoder(self.video_vae_path)
+            image_encoder = H3ImageConditionEncoder(self.video_vae_encoder_path)
             try:
                 image_latent = image_encoder.encode(image_path, width, height)
                 keyframes.append({"latent": image_latent, "resolved_frame_index": 0})
