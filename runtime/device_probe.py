@@ -68,11 +68,50 @@ def _file_status(path: Path | None, expected: str) -> dict[str, Any]:
     if path is None:
         return {"path": None, "configured": False, "exists": False, "expected": expected}
     path = Path(path).expanduser()
+    exists = path.is_file()
     return {
-        "path": str(path), "configured": True, "exists": path.is_file(),
-        "size_bytes": path.stat().st_size if path.is_file() else None,
+        "path": str(path), "configured": True, "exists": exists,
+        "size_bytes": path.stat().st_size if exists else None,
         "expected": expected,
     }
+
+
+def _probe_video_vae(path: Path) -> dict[str, Any]:
+    result = _file_status(path, "MiniMax H3 LightVAE-Lite INT8 ConvRot safetensors")
+    if not result["exists"]:
+        result.update({"compatible": False, "format": "missing"})
+        return result
+    try:
+        from safetensors import safe_open
+        with safe_open(str(path), framework="pt", device="cpu") as handle:
+            metadata = handle.metadata() or {}
+            keys = set(handle.keys())
+        if "minimax_h3_video_vae" in metadata:
+            result.update({
+                "compatible": False,
+                "format": "H3 INT8 ConvRot combined VAE",
+                "reason": (
+                    "This checkpoint uses decoder.x_embedder/to_qkv INT8 ConvRot "
+                    "weights and ComfyUI quant metadata. The current standalone "
+                    "LightVAE decoder port expects the older architecture/FP16 "
+                    "checkpoint layout; its loader must be ported before generation."
+                ),
+                "tensor_count": len(keys),
+            })
+        elif "architecture" in metadata:
+            result.update({"compatible": True, "format": "standalone LightVAE architecture"})
+        else:
+            result.update({
+                "compatible": False, "format": "unknown safetensors",
+                "reason": "No recognized H3 LightVAE architecture metadata was found.",
+            })
+    except Exception as exc:
+        result.update({
+            "compatible": False,
+            "format": "unreadable",
+            "reason": f"{type(exc).__name__}: {exc}",
+        })
+    return result
 
 
 def collect_device_status(
@@ -88,8 +127,10 @@ def collect_device_status(
         "ffmpeg": _probe_ffmpeg(),
         "nvidia_smi": _probe_nvidia_smi(),
         "model": _file_status(model_path, "Q3_K FL2VA GGUF"),
-        "qwen": _file_status(qwen_path, "Qwen GGUF with llama_get_layer_output support"),
-        "clip_projection": _file_status(projection_path, "H3 ClipProj-v3.1 safetensors"),
-        "video_vae": _file_status(video_vae_path, "MiniMax H3 LightVAE-Lite INT8 ConvRot safetensors"),
+        "qwen": _file_status(qwen_path, "Qwen3-VL-4B-Instruct GGUF"),
+        "clip_projection": _file_status(projection_path, "MiniMax H3 ClipProj-v3.1 safetensors"),
+        "video_vae": _probe_video_vae(video_vae_path) if video_vae_path is not None else {
+            "configured": False, "exists": False, "compatible": False
+        },
         "audio_vae": _file_status(audio_vae_path, "MiniMax H3 FP32 audio decoder safetensors"),
     }
