@@ -10,8 +10,11 @@ from .memory import cuda_memory_snapshot, host_memory_snapshot
 
 DTYPE = torch.float16
 
-def _streaming_decoder_forward(self, x):
-    """Run with CPU-resident weights, staging one transformer block on CUDA."""
+def _streaming_decoder_forward(self, x, full_dims=None, offset=None):
+    """Run with CPU-resident weights, staging one transformer block on CUDA.
+
+    full_dims/offset keep tiled decoder RoPE coordinates aligned to the full latent grid.
+    """
     batch, _, frames, height, width = x.shape
     device = torch.device("cuda:0")
     x = x.to(device=device, dtype=DTYPE)
@@ -31,7 +34,11 @@ def _streaming_decoder_forward(self, x):
         # singleton temporal axis corrupts the rotary positions and produces
         # a visibly tiled/repeated image.
         axes = self.pos_embed.axes
-        ids = token_ids((frames, height, width)[-axes:], device, torch.float32)
+        dims = (frames, height, width)[-axes:]
+        rope_full_dims = None if full_dims is None else tuple(full_dims[-axes:])
+        rope_offset = None if offset is None else tuple(offset[-axes:])
+        ids = token_ids(dims, device, torch.float32,
+                        full_dims=rope_full_dims, offset=rope_offset)
         suffix = torch.zeros(1 + self.num_register_tokens, axes, device=device, dtype=ids.dtype)
         rope = self.pos_embed(torch.cat([ids, suffix], dim=0))
     finally:
@@ -61,14 +68,14 @@ def _streaming_decoder_forward(self, x):
     return unpatch_rows(rows, frames, height, width, self.out_channels,
                         self.patch_size_t, self.patch_size)
 
-def _streaming_decode_pixels(self, z):
+def _streaming_decode_pixels(self, z, full_dims=None, offset=None):
     device = torch.device("cuda:0")
     self.post_quant_conv.to(device=device)
     try:
         z = self.post_quant_conv(z.to(device=device, dtype=DTYPE))
     finally:
         self.post_quant_conv.to(device="cpu")
-    return self.decoder(z)
+    return self.decoder(z, full_dims=full_dims, offset=offset)
 
 class H3VideoDecoder:
     """CPU-resident H3 VAE; stage only the active transformer block on CUDA."""
