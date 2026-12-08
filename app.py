@@ -107,6 +107,8 @@ def create_app() -> Flask:
             video_shift = float(data.get("video_shift", 12.0))
             audio_shift = float(data.get("audio_shift", 3.0))
             sampler = str(data.get("sampler", "res_multistep"))
+            trim_working_set = bool(data.get("trim_working_set", True))
+            trim_interval_blocks = int(data.get("trim_interval_blocks", 10))
             if width <= 0 or height <= 0 or width % 32 or height % 32:
                 raise ValueError("Width and height must be positive multiples of 32.")
             if frames < 5 or (frames - 5) % 17:
@@ -117,6 +119,8 @@ def create_app() -> Flask:
                 raise ValueError("Steps must be at least 1.")
             if not math.isfinite(video_shift) or not math.isfinite(audio_shift) or min(video_shift, audio_shift) <= 0:
                 raise ValueError("Video and audio shifts must be positive.")
+            if not 1 <= trim_interval_blocks <= 50:
+                raise ValueError("RAM trim interval must be between 1 and 50 transformer blocks.")
             if sampler not in {"euler", "res_multistep"}:
                 raise ValueError("Unsupported sampler.")
             status = collect_device_status(
@@ -139,7 +143,8 @@ def create_app() -> Flask:
                 "prompt": prompt, "width": width, "height": height,
                 "frames": frames, "fps": fps, "steps": steps, "seed": seed,
                 "video_shift": video_shift, "audio_shift": audio_shift,
-                "sampler": sampler,
+                "sampler": sampler, "trim_working_set": trim_working_set,
+                "trim_interval_blocks": trim_interval_blocks,
             })
             return jsonify(job), 202
         except (TypeError, ValueError) as exc:
