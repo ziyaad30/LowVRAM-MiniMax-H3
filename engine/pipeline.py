@@ -74,6 +74,8 @@ class H3Pipeline:
         video_shift: float = 12.0,
         audio_shift: float = 3.0,
         sampler: str = "res_multistep",
+        trim_working_set: bool = True,
+        trim_interval_blocks: int = 10,
         progress_callback: Callable[[int, int], None] | None = None,
     ) -> dict:
         if self._cancel_event.is_set():
@@ -107,6 +109,8 @@ class H3Pipeline:
                 video_shift=video_shift,
                 audio_shift=audio_shift,
                 sampler=sampler,
+                trim_working_set=trim_working_set,
+                trim_interval_blocks=trim_interval_blocks,
                 progress_callback=report_progress,
             )
         finally:
