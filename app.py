@@ -1,0 +1,153 @@
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+from flask import Flask, jsonify, render_template, request, send_from_directory, url_for
+
+from management.settings import SETTINGS
+from runtime.device_probe import collect_device_status
+from runtime.jobs import GenerationJobManager
+
+
+def _pipeline_factory():
+    from engine.pipeline import H3Pipeline
+    return H3Pipeline(
+        model_path=SETTINGS.model_path,
+        qwen_path=SETTINGS.qwen_model_path,
+        clip_projection_path=SETTINGS.clip_projection_path,
+        video_vae_path=SETTINGS.video_vae_path,
+        audio_vae_path=SETTINGS.audio_vae_path,
+        output_dir=SETTINGS.output_dir,
+        qwen_gpu_layers=SETTINGS.qwen_gpu_layers,
+    )
+
+
+def create_app() -> Flask:
+    app = Flask(__name__)
+    app.config["SECRET_KEY"] = SETTINGS.secret_key
+    jobs = GenerationJobManager(_pipeline_factory)
+    app.extensions["h3_jobs"] = jobs
+
+    @app.get("/")
+    def index():
+        return render_template(
+            "index.html",
+            app_name=SETTINGS.app_name,
+            model_path=str(SETTINGS.model_path),
+        )
+
+    @app.get("/api/status")
+    def api_status():
+        status = collect_device_status(
+            SETTINGS.model_path,
+            SETTINGS.qwen_model_path,
+            SETTINGS.clip_projection_path,
+            SETTINGS.video_vae_path,
+            SETTINGS.audio_vae_path,
+        )
+        torch_ok = bool(status["torch"].get("cuda_available"))
+        llama_ok = bool(status["llama_cpp"].get("layer_output_available"))
+        files_ok = all(
+            status[name].get("exists")
+            for name in ("model", "qwen", "clip_projection", "video_vae", "audio_vae")
+        )
+        ffmpeg_ok = bool(status["ffmpeg"].get("available"))
+        status["inference_ready"] = torch_ok and llama_ok and files_ok and ffmpeg_ok
+        status["inference_note"] = (
+            "Runtime prerequisites detected. A model checkpoint preflight runs when generation starts."
+            if status["inference_ready"] else
+            "Configure the Q3_K transformer, Qwen GGUF, ClipProj, both VAE checkpoints, "
+            "CUDA-enabled PyTorch, the custom llama.cpp layer-output binding, and FFmpeg."
+        )
+        status["job"] = jobs.status()
+        return jsonify(status)
+
+    @app.post("/api/generate")
+    def api_generate():
+        data = request.get_json(silent=True) or {}
+        try:
+            prompt = str(data.get("prompt", "")).strip()
+            if not prompt:
+                raise ValueError("Enter a prompt before generating.")
+            width = int(data.get("width", 608))
+            height = int(data.get("height", 352))
+            frames = int(data.get("frames", 22))
+            fps = float(data.get("fps", 24.0))
+            steps = int(data.get("steps", 4))
+            seed = int(data.get("seed", 42))
+            video_shift = float(data.get("video_shift", 12.0))
+            audio_shift = float(data.get("audio_shift", 3.0))
+            sampler = str(data.get("sampler", "res_multistep"))
+            if width <= 0 or height <= 0 or width % 32 or height % 32:
+                raise ValueError("Width and height must be positive multiples of 32.")
+            if frames < 5 or (frames - 5) % 17:
+                raise ValueError("Frames must be 5 + 17*n (5, 22, 39, 56, ...).")
+            if not math.isfinite(fps) or fps <= 0:
+                raise ValueError("FPS must be positive.")
+            if steps < 1:
+                raise ValueError("Steps must be at least 1.")
+            if not math.isfinite(video_shift) or not math.isfinite(audio_shift) or min(video_shift, audio_shift) <= 0:
+                raise ValueError("Video and audio shifts must be positive.")
+            if sampler not in {"euler", "res_multistep"}:
+                raise ValueError("Unsupported sampler.")
+            status = collect_device_status(
+                SETTINGS.model_path, SETTINGS.qwen_model_path,
+                SETTINGS.clip_projection_path, SETTINGS.video_vae_path,
+                SETTINGS.audio_vae_path,
+            )
+            ready = (
+                status["torch"].get("cuda_available")
+                and status["llama_cpp"].get("layer_output_available")
+                and all(status[name].get("exists") for name in (
+                    "model", "qwen", "clip_projection", "video_vae", "audio_vae"
+                ))
+                and status["ffmpeg"].get("available")
+            )
+            if not ready:
+                return jsonify({"error": "Runtime prerequisites are incomplete. Check System status."}), 409
+            job = jobs.start({
+                "prompt": prompt, "width": width, "height": height,
+                "frames": frames, "fps": fps, "steps": steps, "seed": seed,
+                "video_shift": video_shift, "audio_shift": audio_shift,
+                "sampler": sampler,
+            })
+            return jsonify(job), 202
+        except (TypeError, ValueError) as exc:
+            return jsonify({"error": str(exc)}), 400
+        except RuntimeError as exc:
+            return jsonify({"error": str(exc)}), 409
+
+    @app.get("/api/job")
+    def api_job():
+        status = jobs.status()
+        if status.get("result"):
+            result = dict(status["result"])
+            if result.get("video_path"):
+                result["video_url"] = url_for("output_file", filename=Path(result["video_path"]).name)
+            if result.get("audio_path"):
+                result["audio_url"] = url_for("output_file", filename=Path(result["audio_path"]).name)
+            status["result"] = result
+        return jsonify(status)
+
+    @app.get("/outputs/<path:filename>")
+    def output_file(filename):
+        return send_from_directory(SETTINGS.output_dir, filename, as_attachment=True)
+
+    @app.post("/api/cancel")
+    def api_cancel():
+        if jobs.cancel():
+            return jsonify({"accepted": True})
+        return jsonify({"accepted": False, "error": "No active generation job."}), 409
+
+    @app.get("/health")
+    def health():
+        return jsonify({"ok": True, "app": SETTINGS.app_name})
+
+    return app
+
+
+app = create_app()
+
+if __name__ == "__main__":
+    app.run(host=SETTINGS.host, port=SETTINGS.port, debug=SETTINGS.debug, threaded=True)
