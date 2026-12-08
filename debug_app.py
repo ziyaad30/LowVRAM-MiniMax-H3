@@ -10,7 +10,8 @@ from pathlib import Path
 import numpy as np
 import torch
 from flask import Flask, jsonify, request, send_from_directory
-from PIL import Image, ImageOps
+from PIL import Image
+import scalerack
 from safetensors import safe_open
 
 from management.settings import SETTINGS
@@ -191,7 +192,24 @@ def run_test():
             return jsonify({"error": "Width and height must be 64–1024 and divisible by 16."}), 400
         upload = request.files["image"]
         with Image.open(upload.stream) as src:
-            image = ImageOps.fit(src.convert("RGB"), (width, height), method=Image.Resampling.LANCZOS)
+            source = src.convert("RGB")
+            source_width, source_height = source.size
+
+            # Match the LTX-2.3 I2V reference-image preprocessing:
+            # Magic Kernel Sharp 2021 resize-to-cover, then centered crop.
+            scale = max(width / source_width, height / source_height)
+            resized_width = max(width, int(np.ceil(source_width * scale)))
+            resized_height = max(height, int(np.ceil(source_height * scale)))
+            if (resized_width, resized_height) != source.size:
+                source = scalerack.magic_kernel_sharp(
+                    source,
+                    width=resized_width,
+                    height=resized_height,
+                    version=2021,
+                )
+            left = (resized_width - width) // 2
+            top = (resized_height - height) // 2
+            image = source.crop((left, top, left + width, top + height))
             array = np.asarray(image, dtype=np.uint8).copy()
 
         model = get_model()
