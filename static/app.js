@@ -1,107 +1,22 @@
 const $=id=>document.getElementById(id);
-let runtimeReady=false;
-function fileLabel(item){
-  if(!item||!item.configured)return "Not configured";
-  if(!item.exists)return "Not found";
-  if(item.compatible===false&&item.reason)return "Found · loader port pending";
-  return "Found · "+(item.size_bytes/1073741824).toFixed(2)+" GiB";
+let runtimeReady=false,previousState="idle",lastProgress=-1,eta=0;
+function time(s){s=Math.max(0,Math.floor(s||0));return [Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(v=>String(v).padStart(2,"0")).join(":");}
+function log(message,kind){const e=document.createElement("div");e.className="log-entry "+(kind||"");e.textContent=new Date().toLocaleTimeString()+" · "+message;$("activity-log").prepend(e);while($("activity-log").children.length>40)$("activity-log").lastElementChild.remove();}
+function progress(p,label){p=Math.max(0,Math.min(100,Number(p)||0));$("progress-bar").style.width=p+"%";$("progress-value").textContent=Math.round(p)+"%";if(label)$("progress-label").textContent=label;}
+function fileLabel(x){if(!x||!x.configured)return"Not configured";if(!x.exists)return"Missing";if(x.compatible===false)return"Found · incompatible";return"Ready · "+(x.size_bytes/1073741824).toFixed(2)+" GiB";}
+function renderJob(j){const state=j.state||"idle",total=j.total||0,done=j.progress||0,elapsed=j.elapsed_seconds||0,busy=["queued","running","cancelling"].includes(state);
+ $("job-state").textContent=state.toUpperCase();$("metric-time").textContent=time(elapsed);$("metric-block").textContent=total?done+" / "+total:"—";
+ progress(total?done/total*100:state==="completed"?100:0,total?"Transformer blocks · "+done+" / "+total:busy?"Preparing model and prompt conditioning":"Waiting for a generation");
+ $("generate").disabled=busy||!runtimeReady;$("generate").textContent=state==="cancelling"?"Stopping…":busy?"Generating…":runtimeReady?"Generate video + audio":"Complete system setup first";$("cancel").disabled=!busy;
+ if(state!==previousState){log("Job "+state,state==="error"?"error":state==="completed"?"success":"");previousState=state;}
+ if(total&&done>0){if(done!==lastProgress){eta=Math.max(0,(total-done)*(elapsed/done));lastProgress=done;}$("metric-eta").textContent=done>=total?"Finalizing…":time(eta);}else $("metric-eta").textContent=busy?"Preparing…":"—";
+ if(state==="error")log(j.error||"Generation failed","error");
+ if(state==="completed"&&j.result){progress(100,"Generation complete");$("metric-eta").textContent="Complete";const x=j.result;if(x.video_url){$("result-video").src=x.video_url;$("result-video").hidden=false;$("video-empty").hidden=true;$("video-link").href=x.video_url;}if(x.audio_url){$("result-audio").src=x.audio_url;$("result-audio").hidden=false;$("audio-link").href=x.audio_url;}$("result-links").hidden=false;}
 }
-function formatTime(seconds){
-  seconds=Math.max(0,Math.floor(seconds||0));
-  const h=String(Math.floor(seconds/3600)).padStart(2,"0");
-  const m=String(Math.floor((seconds%3600)/60)).padStart(2,"0");
-  const s=String(seconds%60).padStart(2,"0");
-  return h+":"+m+":"+s;
-}
-function showResult(result){
-  if(!result||!result.video_url||!result.audio_url){$("result-links").hidden=true;return;}
-  $("video-link").href=result.video_url;
-  $("audio-link").href=result.audio_url;
-  $("result-links").hidden=false;
-}
-async function refreshStatus(){
-  try{
-    const response=await fetch("/api/status",{cache:"no-store"});
-    if(!response.ok)throw new Error("HTTP "+response.status);
-    const data=await response.json();
-    const t=data.torch||{};
-    $("runtime").textContent=t.available?"PyTorch "+t.version:"PyTorch unavailable";
-    $("gpu").textContent=t.gpu_name||((data.nvidia_smi||{}).summary||[])[0]||"Not detected";
-    $("cuda").textContent=t.cuda_available?"Available":"Unavailable";
-    const mib=1024*1024;
-    $("vram").textContent=t.cuda_available?((t.vram_allocated_bytes||0)/mib).toFixed(0)+" / "+((t.vram_total_bytes||0)/mib).toFixed(0)+" MiB":"—";
-    $("model").textContent=fileLabel(data.model);
-    $("qwen").textContent=fileLabel(data.qwen);
-    $("projection").textContent=fileLabel(data.clip_projection);
-    $("video-vae").textContent=fileLabel(data.video_vae);
-    $("audio-vae").textContent=fileLabel(data.audio_vae);
-    $("llama").textContent=data.llama_cpp&&data.llama_cpp.layer_output_available?"Layer output API ready":"Custom binding missing";
-    $("ffmpeg").textContent=data.ffmpeg&&data.ffmpeg.available?"Available":"Not found";
-    runtimeReady=!!data.inference_ready;
-    $("generate").disabled=!runtimeReady;
-    $("generate").textContent=runtimeReady?"Generate video + audio":"Complete system setup first";
-    $("detail").textContent=data.inference_note||"Diagnostics ready.";
-    if(data.job)renderJob(data.job);
-  }catch(error){$("detail").textContent="Could not load diagnostics: "+error.message;}
-}
-function renderJob(job){
-  $("job-state").textContent=(job.state||"idle").toUpperCase();
-  $("elapsed").textContent=formatTime(job.elapsed_seconds);
-  const total=job.total||0, done=job.progress||0;
-  $("progress").value=total?Math.min(100,done/total*100):0;
-  $("progress-detail").textContent=total?("Transformer blocks "+done+" / "+total):"Generation progress will appear here.";
-  const busy=["queued","running","cancelling"].includes(job.state);
-  $("generate").disabled=busy||!runtimeReady;
-  $("generate").textContent=job.state==="cancelling"?"Cancelling…":(busy?"Generating…":(runtimeReady?"Generate video + audio":"Complete system setup first"));
-  $("cancel").disabled=!busy;
-  if(job.state==="error")$("progress-detail").textContent=job.error||"Generation failed.";
-  if(job.state==="cancelled")$("progress-detail").textContent="Generation cancelled at a safe block boundary.";
-  if(job.state==="completed"){
-    $("progress").value=100;
-    const mem=job.result?.memory||{};
-    const sampler=mem.sampler_cuda||{};
-    const vae=mem.video_vae_cuda||{};
-    const host=mem.sampler_host||{};
-    const peakGpu=sampler.peak_allocated_mib!=null?sampler.peak_allocated_mib.toFixed(0)+" MiB":"n/a";
-    const peakVae=vae.peak_allocated_mib!=null?vae.peak_allocated_mib.toFixed(0)+" MiB":"n/a";
-    const peakRam=host.process_rss_mib!=null?host.process_rss_mib.toFixed(0)+" MiB":"n/a";
-    $("progress-detail").textContent="Completed · sampler peak VRAM "+peakGpu+" · video VAE peak VRAM "+peakVae+" · process RAM "+peakRam+".";
-    showResult(job.result);
-  }else if(job.state!=="completed"){$("result-links").hidden=true;}
-}
-async function startGeneration(){
-  const payload={};
-  ["prompt","width","height","frames","fps","steps","seed","video_shift","audio_shift","sampler"].forEach(id=>{
-    const el=$(id);payload[id]=el.type==="number"?Number(el.value):el.value;
-  });
-  $("generate").disabled=true;
-  $("generate").textContent="Starting…";
-  $("progress-detail").textContent="Starting model and prompt conditioning…";
-  $("result-links").hidden=true;
-  try{
-    const response=await fetch("/api/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
-    const data=await response.json();
-    if(!response.ok)throw new Error(data.error||"Could not start generation.");
-    $("job-state").textContent="QUEUED";
-    await refreshJob();
-  }catch(error){$("progress-detail").textContent=error.message;refreshStatus();}
-}
-async function refreshJob(){
-  try{
-    const response=await fetch("/api/job",{cache:"no-store"});
-    if(response.ok)renderJob(await response.json());
-  }catch(_){}
-}
-async function cancelGeneration(){
-  $("cancel").disabled=true;
-  try{
-    const response=await fetch("/api/cancel",{method:"POST"});
-    const data=await response.json();
-    $("progress-detail").textContent=data.accepted?"Cancellation requested; the active safe stage will finish first.":(data.error||"No active job.");
-  }catch(error){$("progress-detail").textContent=error.message;}
-}
-$("generate").addEventListener("click",startGeneration);
-$("cancel").addEventListener("click",cancelGeneration);
-$("refresh").addEventListener("click",refreshStatus);
-refreshStatus();
-setInterval(()=>{refreshJob();},1000);
+async function system(){try{const r=await fetch("/api/system",{cache:"no-store"});if(!r.ok)throw Error("telemetry unavailable");const d=await r.json();$("gpu-usage").textContent=d.gpu.available?d.gpu.used_gb+" / "+d.gpu.total_gb+" GB":"—";$("ram-usage").textContent=d.ram.used_gb+" / "+d.ram.total_gb+" GB";$("process-ram").textContent=d.process.rss_gb+" GB";$("cpu-usage").textContent=d.cpu_percent+"%";$("metric-ram").textContent=d.process.rss_mib+" MiB";}catch(e){$("process-ram").textContent="—";}}
+async function status(){try{const r=await fetch("/api/status",{cache:"no-store"});if(!r.ok)throw Error("HTTP "+r.status);const d=await r.json();runtimeReady=!!d.inference_ready;$("engine-status").textContent=runtimeReady?"RUNTIME READY":"SETUP REQUIRED";$("engine-status").className="status-pill "+(runtimeReady?"status-ready":"status-idle");$("engine-message").textContent=d.inference_note||"Runtime diagnostics loaded.";$("config-status").textContent=["FL2VA: "+fileLabel(d.model),"Qwen: "+fileLabel(d.qwen),"ClipProj: "+fileLabel(d.clip_projection),"Video VAE: "+fileLabel(d.video_vae),"Audio VAE: "+fileLabel(d.audio_vae),"llama.cpp: "+(d.llama_cpp&&d.llama_cpp.layer_output_available?"Ready":"Missing"),"FFmpeg: "+(d.ffmpeg&&d.ffmpeg.available?"Ready":"Missing")].join(" · ");if(d.job)renderJob(d.job);}catch(e){$("engine-message").textContent="Runtime status unavailable: "+e.message;}}
+async function job(){try{const r=await fetch("/api/job",{cache:"no-store"});if(r.ok)renderJob(await r.json());}catch(e){}}
+async function generate(){const p={};["prompt","width","height","frames","fps","steps","seed","video_shift","audio_shift","sampler"].forEach(id=>{const x=$(id);p[id]=x.type==="number"?Number(x.value):x.value;});$("generate").disabled=true;$("progress-label").textContent="Loading prompt encoder and preparing conditioning…";$("result-links").hidden=true;$("video-empty").hidden=false;$("result-video").hidden=true;$("result-audio").hidden=true;log("Generation requested.");
+ try{const r=await fetch("/api/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(p)}),d=await r.json();if(!r.ok)throw Error(d.error||"Could not start generation");previousState="idle";await job();}catch(e){log(e.message,"error");$("progress-label").textContent=e.message;status();}}
+async function cancel(){ $("cancel").disabled=true;try{const r=await fetch("/api/cancel",{method:"POST"}),d=await r.json();log(d.accepted?"Stop requested; waiting for the current safe stage.":d.error||"No active job.");}catch(e){log(e.message,"error");}}
+$("generate").addEventListener("click",generate);$("cancel").addEventListener("click",cancel);status();system();setInterval(()=>{job();system();},1000);setInterval(status,5000);
