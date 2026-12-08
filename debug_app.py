@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import gc
+import html
 import threading
 import types
 from pathlib import Path
@@ -76,31 +77,80 @@ def release_encoder(model):
 
 @app.get("/")
 def index():
-    report = checkpoint_report()
-    return f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>H3 VAE Debug</title><style>
-body{{font:15px Segoe UI,Arial;background:#10151d;color:#e8edf5;margin:32px;max-width:900px}}
-.panel{{background:#192331;border:1px solid #344255;border-radius:12px;padding:20px;margin:16px 0}}
-button{{background:#7c9cff;color:#10151d;border:0;border-radius:8px;padding:11px 18px;font-weight:700;cursor:pointer}}
-input{{margin:12px 0}}pre{{white-space:pre-wrap;overflow-wrap:anywhere;color:#b9c8dc}}
-img{{max-width:100%;max-height:420px}}.muted{{color:#9aabc0}}
-</style></head><body><h1>MiniMax H3 · VAE diagnostic</h1>
+    report = html.escape(str(checkpoint_report()))
+    page = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>H3 VAE Debug</title>
+<style>
+body { font:15px Segoe UI,Arial; background:#10151d; color:#e8edf5; margin:32px; max-width:900px }
+.panel { background:#192331; border:1px solid #344255; border-radius:12px; padding:20px; margin:16px 0 }
+button { background:#7c9cff; color:#10151d; border:0; border-radius:8px; padding:11px 18px; font-weight:700; cursor:pointer }
+button:disabled { opacity:.5; cursor:wait }
+input { margin:12px 0 }
+pre { white-space:pre-wrap; overflow-wrap:anywhere; color:#b9c8dc }
+img { max-width:100%; max-height:420px }
+.muted { color:#9aabc0 }
+</style>
+</head>
+<body>
+<h1>MiniMax H3 · VAE diagnostic</h1>
 <p class="muted">Isolated test only. It does not start or modify the FL2VA generation pipeline.</p>
-<div class="panel"><h2>Checkpoint inspection</h2><pre>{report}</pre></div>
-<div class="panel"><h2>Encode → Decode round-trip</h2>
-<p>Loads the encoder and decoder from the same configured LightVAE safetensors file, encodes one image, then decodes that latent.</p>
-<form id="test"><input type="file" name="image" accept="image/png,image/jpeg,image/webp" required>
-<div><label>Test width <input name="width" type="number" value="256" min="64" max="1024" step="16"></label>
-<label>Test height <input name="height" type="number" value="256" min="64" max="1024" step="16"></label></div>
-<button id="run">Run VAE test</button></form><p id="status" class="muted">Waiting for an image.</p><pre id="details"></pre><img id="result" hidden></div>
+<div class="panel">
+<h2>Checkpoint inspection</h2>
+<pre>__CHECKPOINT_REPORT__</pre>
+</div>
+<div class="panel">
+<h2>Encode → Decode round-trip</h2>
+<p>Loads the encoder and decoder from the same configured VAE safetensors file, encodes one image, then decodes that latent.</p>
+<form id="test">
+<input type="file" name="image" accept="image/png,image/jpeg,image/webp" required>
+<div>
+<label>Test width <input name="width" type="number" value="256" min="64" max="1024" step="16"></label>
+<label>Test height <input name="height" type="number" value="256" min="64" max="1024" step="16"></label>
+</div>
+<button id="run" type="submit">Run VAE test</button>
+</form>
+<p id="status" class="muted">Waiting for an image.</p>
+<pre id="details"></pre>
+<img id="result" alt="VAE round-trip result" hidden>
+</div>
 <script>
-document.getElementById('test').addEventListener('submit',async e=>{e.preventDefault();
-const b=document.getElementById('run'),s=document.getElementById('status'),d=document.getElementById('details'),im=document.getElementById('result');
-b.disabled=true;s.textContent='Encoding and decoding… check the console for block progress.';d.textContent='';im.hidden=true;
-try{const r=await fetch('/api/test',{method:'POST',body:new FormData(e.target)});const j=await r.json();
-if(!r.ok)throw new Error(j.error||'Test failed');s.textContent='PASS — encode and decode completed.';d.textContent=JSON.stringify(j,null,2);im.src=j.image_url+'?t='+Date.now();im.hidden=false;
-}catch(x){s.textContent='FAIL';d.textContent=x.message;}finally{b.disabled=false;}});
-</script></body></html>"""
+const form = document.getElementById('test');
+form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const button = document.getElementById('run');
+    const status = document.getElementById('status');
+    const details = document.getElementById('details');
+    const result = document.getElementById('result');
+    button.disabled = true;
+    status.textContent = 'Encoding and decoding… check the console for progress.';
+    details.textContent = '';
+    result.hidden = true;
+    try {
+        const response = await fetch('/api/test', {
+            method: 'POST',
+            body: new FormData(form)
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Test failed');
+        status.textContent = 'PASS — encode and decode completed.';
+        details.textContent = JSON.stringify(data, null, 2);
+        result.src = data.image_url + '?t=' + Date.now();
+        result.hidden = false;
+    } catch (error) {
+        status.textContent = 'FAIL';
+        details.textContent = error.message;
+    } finally {
+        button.disabled = false;
+    }
+});
+</script>
+</body>
+</html>"""
+    return page.replace("__CHECKPOINT_REPORT__", report)
 
 
 @app.post("/api/test")
