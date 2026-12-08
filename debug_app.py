@@ -21,7 +21,7 @@ from engine.h3_native.dynamo import mark_token_axis
 def _debug_full_grid_decoder_forward(self, x):
     """Canonical H3 decoder forward, staging weights block-by-block for low VRAM.
 
-    This path has no spatial tiling, tile coordinates, tile overlap, or tile blending.
+    This path processes the complete latent grid in one decoder pass.
     """
     batch, _, frames, height, width = x.shape
     device = torch.device("cuda:0")
@@ -283,8 +283,7 @@ def run_test():
             array = np.asarray(image, dtype=np.uint8).copy()
 
         model = get_model()
-        # Single-image diagnostic: bypass tiled_moments and tiled_canvas
-        # completely. The test must decode the entire latent grid in one pass.
+        # Single-image diagnostic: encode the complete image grid in one pass.
         print(
             f"[DEBUG VAE] Direct full-image encode/decode: {width}x{height}; "
             f"decoder_rope_axes={model.decoder.pos_embed.axes}",
@@ -318,7 +317,7 @@ def run_test():
         print(f"[DEBUG VAE] Encoded latent: {tuple(latent.shape)}; starting decode", flush=True)
 
         # Canonical one-token decode, but call the decoder on the complete
-        # latent grid directly. No tiled_canvas, per-tile RoPE or blending.
+        # latent grid directly in one decoder pass.
         with torch.inference_mode():
             z = latent.to(device=model.device, dtype=model.dtype)
             z = z * model.latents_std.to(z) + model.latents_mean.to(z)
