@@ -10,6 +10,7 @@ import sys
 import torch
 
 from management.settings import SETTINGS
+from runtime.device_probe import _probe_video_vae
 from engine.h3_engine import NUM_BLOCKS, validate_checkpoint
 from engine.h3_stream_linear import GGUF, TYPE_Q3_K
 
@@ -41,7 +42,7 @@ def main() -> int:
             "transformer": file_info(SETTINGS.model_path),
             "qwen": file_info(SETTINGS.qwen_model_path),
             "clip_projection": file_info(SETTINGS.clip_projection_path),
-            "video_vae": file_info(SETTINGS.video_vae_path),
+            "video_vae": _probe_video_vae(SETTINGS.video_vae_path),
             "audio_vae": file_info(SETTINGS.audio_vae_path),
         },
     }
@@ -94,6 +95,7 @@ def main() -> int:
         and result["llama_cpp"].get("layer_output_available", False)
         and result["ffmpeg"] is not None
         and required_files
+        and result["files"]["video_vae"].get("compatible", False)
     )
     result["status"] = "PASS" if ready else "INCOMPLETE"
     print(json.dumps(result, separators=(",", ":")))
