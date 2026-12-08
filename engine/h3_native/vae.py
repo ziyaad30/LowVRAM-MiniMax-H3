@@ -979,16 +979,29 @@ class AutoencoderKLH3Video(nn.Module):
         return self.quant_conv(self.encoder(x))
 
     def _tiled_moments(self, x: torch.Tensor) -> torch.Tensor:
-        """Compatibility name; deliberately performs one full-image encoder pass."""
-        return self._encode_moments(x)
+        """ComfyUI's default H3 VAE spatial encode: overlapping 256px tiles,
+        blended in latent space. This is internal to the ordinary VAE Encode node.
+        """
+        return tiled_moments(
+            x, self._encode_moments, self.patch_size, self.tile_size, self.tile_blend
+        )
 
     def _decode_pixels(self, z: torch.Tensor, full_dims=None, offset=None) -> torch.Tensor:
         """Un-normalized latent -> raw decoder pixels; optional global RoPE for spatial tiles."""
         return self.decoder(self.post_quant_conv(z), full_dims=full_dims, offset=offset)
 
     def _tiled_decode(self, z: torch.Tensor, frames: slice = slice(None)) -> torch.Tensor:
-        """Compatibility name; deliberately performs one full-latent-grid decoder pass."""
-        return self._decode_pixels(z)[:, :, frames]
+        """ComfyUI's default H3 VAE spatial decode: overlapping tiles, decoded
+        in their own local RoPE coordinate system and blended in pixel space.
+        The standard VAE Decode node uses this path; it is not the separate tiled node.
+        """
+        return tiled_canvas(
+            z,
+            lambda tile, _offset: self._decode_pixels(tile)[:, :, frames],
+            self.patch_size,
+            self.tile_size,
+            self.tile_blend,
+        )
 
     def decode_to_pixel_frames(self, latents: torch.Tensor) -> Iterator[torch.Tensor]:
         """Canonical latent -> clamped frames, handed out as they are decoded."""
