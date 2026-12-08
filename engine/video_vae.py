@@ -156,10 +156,23 @@ class H3ImageConditionEncoder:
     def encode(self, image_path: str | Path, width: int, height: int) -> torch.Tensor:
         if self._closed:
             raise RuntimeError("H3 image encoder is closed.")
-        from PIL import Image, ImageOps
+        import scalerack
+        from PIL import Image
         image_path = Path(image_path)
+        width, height = int(width), int(height)
         with Image.open(image_path) as source:
-            image = ImageOps.fit(source.convert("RGB"), (int(width), int(height)), method=Image.Resampling.LANCZOS, centering=(0.5, 0.5))
+            rgb = source.convert("RGB")
+            scale = max(width / rgb.width, height / rgb.height)
+            resized_width = max(width, int(round(rgb.width * scale)))
+            resized_height = max(height, int(round(rgb.height * scale)))
+            # Match the verified LTX-2.3 first-frame preprocessing: preserve
+            # aspect ratio, Magic Kernel Sharp 2021 resize, then center crop.
+            resized = scalerack.magic_kernel_sharp(
+                rgb, width=resized_width, height=resized_height, version=2021
+            )
+            left = (resized_width - width) // 2
+            top = (resized_height - height) // 2
+            image = resized.crop((left, top, left + width, top + height))
             array = np.asarray(image, dtype=np.uint8).copy()
         pixels = torch.from_numpy(array).permute(2, 0, 1).contiguous()
         x = pixels.unsqueeze(0).unsqueeze(2).to(device="cuda:0", dtype=DTYPE)
