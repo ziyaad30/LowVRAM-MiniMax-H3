@@ -36,7 +36,13 @@ body{font:15px Segoe UI,Arial;background:#10151d;color:#e8edf5;margin:28px auto;
 label{display:inline-block;margin:8px 14px 8px 0}input{margin:5px;padding:7px;background:#10151d;color:#e8edf5;border:1px solid #53647a;border-radius:6px}
 button{background:#7c9cff;color:#10151d;border:0;border-radius:8px;padding:11px 18px;font-weight:700;cursor:pointer}
 button:disabled{opacity:.5}pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#b9c8dc}
-video{width:100%;max-height:480px;background:#000}.muted{color:#9aabc0}\n.progress-wrap{margin-top:16px;background:#0d131b;border:1px solid #344255;border-radius:9px;padding:12px}\n.progress-meta{display:flex;justify-content:space-between;gap:12px;margin-bottom:8px;color:#b9c8dc;font-size:13px}\n.progress-track{height:12px;background:#293647;border-radius:99px;overflow:hidden}\n.progress-fill{height:100%;width:0%;background:#7c9cff;transition:width .25s ease}\n.progress-fill.indeterminate{width:35%;animation:slide 1.2s ease-in-out infinite}\n@keyframes slide{0%{transform:translateX(-110%)}100%{transform:translateX(310%)}}
+video{width:100%;max-height:480px;background:#000}.muted{color:#9aabc0}
+.progress-wrap{margin-top:16px;background:#0d131b;border:1px solid #344255;border-radius:9px;padding:12px}
+.progress-meta{display:flex;justify-content:space-between;gap:12px;margin-bottom:8px;color:#b9c8dc;font-size:13px}
+.progress-track{height:12px;background:#293647;border-radius:99px;overflow:hidden}
+.progress-fill{height:100%;width:0%;background:#7c9cff;transition:width .25s ease}
+.progress-fill.indeterminate{width:35%;animation:slide 1.2s ease-in-out infinite}
+@keyframes slide{0%{transform:translateX(-110%)}100%{transform:translateX(310%)}}
 </style></head><body>
 <h1>MiniMax H3 · First-frame latent conditioning</h1>
 <p class="muted">Separate diagnostic app. Does not edit or import debug_app.py.</p>
@@ -51,7 +57,8 @@ video{width:100%;max-height:480px;background:#000}.muted{color:#9aabc0}\n.progre
 <label>Steps <input name="steps" type="number" value="1" min="1"></label>
 <label>Seed <input name="seed" type="number" value="42"></label>
 <button id="submit" type="submit">Run first-frame conditioning test</button>
-</form><p id="status" class="muted">Waiting for input.</p>\n<div class="progress-wrap" aria-live="polite"><div class="progress-meta"><span id="progress-stage">Waiting</span><strong id="progress-value">0%</strong></div><div class="progress-track"><div id="progress-fill" class="progress-fill"></div></div><div class="progress-meta" style="margin:8px 0 0"><span id="progress-detail">Ready</span><span id="progress-time">00:00</span></div></div></div>
+</form><p id="status" class="muted">Waiting for input.</p>
+<div class="progress-wrap" aria-live="polite"><div class="progress-meta"><span id="progress-stage">Waiting</span><strong id="progress-value">0%</strong></div><div class="progress-track"><div id="progress-fill" class="progress-fill"></div></div><div class="progress-meta" style="margin:8px 0 0"><span id="progress-detail">Ready</span><span id="progress-time">00:00</span></div></div></div>
 <div class="panel"><h2>Conditioning checks</h2><pre id="report">No test run yet.</pre></div>
 <div class="panel"><h2>Generated result</h2><video id="video" controls playsinline hidden></video></div>
 <script>
@@ -98,7 +105,21 @@ def _set_report(value: dict) -> None:
         _report = value
 
 
-def _update_progress(completed: int, total: int, started: float) -> None:\n    import time\n    total = max(0, int(total))\n    completed = max(0, int(completed))\n    with _state_lock:\n        _progress.update({\n            "state": "running", "stage": "FL2VA transformer sampling",\n            "completed": completed, "total": total,\n            "percent": round(100 * completed / total, 1) if total else 0,\n            "elapsed_seconds": time.perf_counter() - started,\n            "detail": "Processing transformer blocks",\n        })\n\n\ndef _diagnostic_classes():
+def _update_progress(completed: int, total: int, started: float) -> None:
+    import time
+    total = max(0, int(total))
+    completed = max(0, int(completed))
+    with _state_lock:
+        _progress.update({
+            "state": "running", "stage": "FL2VA transformer sampling",
+            "completed": completed, "total": total,
+            "percent": round(100 * completed / total, 1) if total else 0,
+            "elapsed_seconds": time.perf_counter() - started,
+            "detail": "Processing transformer blocks",
+        })
+
+
+def _diagnostic_classes():
     """Install temporary, process-local observers around the real pipeline."""
     import engine.pipeline as pipeline_module
     import engine.model as model_module
@@ -239,7 +260,11 @@ def run_test():
             tmp.write(image_file.stream.read())
             temp_path = Path(tmp.name)
 
-        _set_report({"status": "running"})\n        with _state_lock:\n            _progress.update({"state": "running", "stage": "Loading models and encoding first frame", "completed": 0, "total": 0, "percent": 0, "elapsed_seconds": 0.0, "detail": "Model loading, prompt encoding, and VAE image encoding"})\n        import time\n        progress_started = time.perf_counter()
+        _set_report({"status": "running"})
+        with _state_lock:
+            _progress.update({"state": "running", "stage": "Loading models and encoding first frame", "completed": 0, "total": 0, "percent": 0, "elapsed_seconds": 0.0, "detail": "Model loading, prompt encoding, and VAE image encoding"})
+        import time
+        progress_started = time.perf_counter()
         Pipeline = _diagnostic_classes()
         pipeline = Pipeline(
             model_path=SETTINGS.model_path,
@@ -255,7 +280,9 @@ def run_test():
             steps=steps, seed=seed, sampler="res_multistep",
             image_path=temp_path,
         )
-        with _state_lock:\n            _progress.update({"state": "running", "stage": "Decoding video and audio, assembling MP4", "completed": _progress.get("total", 0), "percent": 98, "detail": "Transformer sampling finished"})\n        diagnostics = dict(_report)
+        with _state_lock:
+            _progress.update({"state": "running", "stage": "Decoding video and audio, assembling MP4", "completed": _progress.get("total", 0), "percent": 98, "detail": "Transformer sampling finished"})
+        diagnostics = dict(_report)
         diagnostics["generation"] = {
             "status": "completed",
             "video_latent_shape": result["video_latent_shape"],
@@ -274,7 +301,9 @@ def run_test():
             "video_url": f"/result/{video_path.name}",
         })
     except Exception as exc:
-        _set_report({"status": "failed", "error": f"{type(exc).__name__}: {exc}"})\n        with _state_lock:\n            _progress.update({"state": "error", "stage": "Failed", "detail": f"{type(exc).__name__}: {exc}"})
+        _set_report({"status": "failed", "error": f"{type(exc).__name__}: {exc}"})
+        with _state_lock:
+            _progress.update({"state": "error", "stage": "Failed", "detail": f"{type(exc).__name__}: {exc}"})
         return jsonify({"error": f"{type(exc).__name__}: {exc}", "diagnostics": _report}), 500
     finally:
         if pipeline is not None:
