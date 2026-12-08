@@ -15,6 +15,7 @@ from safetensors import safe_open
 
 from management.settings import SETTINGS
 from engine.h3_native.vae import load_h3_video_vae
+from engine.h3_native.loader import load_module_from_safetensors
 from engine.video_vae import _streaming_decoder_forward, _streaming_decode_pixels
 
 ROOT = Path(__file__).resolve().parent
@@ -58,9 +59,16 @@ def get_model():
         print(f"[DEBUG VAE] Loading BOTH encoder and decoder from: {CHECKPOINT}", flush=True)
         # One checkpoint, one VAE object. Explicitly load encoder weights as well
         # as the decoder weights from this exact same safetensors file.
+        # Load the decoder with the native codec loader, then materialize the
+        # encoder independently from the SAME checkpoint. This avoids the
+        # include_prefixes validation path that left encoder tensors on meta.
         model = load_h3_video_vae(
             str(CHECKPOINT), device="cpu", dtype=torch.float16,
-            include_prefixes=("encoder.",),
+            skip_prefixes=("encoder.",),
+        )
+        load_module_from_safetensors(
+            model, str(CHECKPOINT), "encoder.", model.encoder,
+            dtype=torch.float16, require_convrot=False,
         )
         model.decoder.forward = types.MethodType(_streaming_decoder_forward, model.decoder)
         model._decode_pixels = types.MethodType(_streaming_decode_pixels, model)
