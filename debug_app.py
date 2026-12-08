@@ -85,7 +85,7 @@ def get_model():
         # before the loader validates and assigns the checkpoint tensors.
         model = load_h3_video_vae(
             str(CHECKPOINT), device="cpu", dtype=torch.float16,
-            include_prefixes=("encoder.",),
+            include_prefixes=("encoder.", "quant_conv."),
         )
         model.decoder.forward = types.MethodType(_streaming_decoder_forward, model.decoder)
         model._decode_pixels = types.MethodType(_streaming_decode_pixels, model)
@@ -96,6 +96,7 @@ def get_model():
 
 def release_encoder(model):
     model.encoder.to(device="cpu")
+    model.quant_conv.to(device="cpu")
     gc.collect()
     torch.cuda.empty_cache()
 
@@ -202,6 +203,7 @@ def run_test():
         del array, image
         print(f"[DEBUG VAE] Encoding ONE image {width}x{height} (no tiling)", flush=True)
         model.encoder.to("cuda")
+        model.quant_conv.to("cuda")
         try:
             with torch.inference_mode():
                 x = pixels.to(device="cuda", dtype=torch.float32).div_(127.5).sub_(1.0)
