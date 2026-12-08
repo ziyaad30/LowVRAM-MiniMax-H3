@@ -4,7 +4,6 @@ from __future__ import annotations
 import gc
 import html
 import threading
-import types
 from pathlib import Path
 
 import numpy as np
@@ -16,7 +15,7 @@ from safetensors import safe_open
 
 from management.settings import SETTINGS
 from engine.h3_native.vae import load_h3_video_vae, token_ids, unpatch_rows
-from engine.h3_native.dynamo import mark_token_axis
+from engine.h3_native.comfy_nodes import StandaloneComfyVAE, VAEEncode, VAEDecode
 
 def _debug_full_grid_decoder_forward(self, x, full_dims=None, offset=None):
     """Canonical H3 decoder forward, staging weights block-by-block for low VRAM.
@@ -161,8 +160,6 @@ def get_model():
             str(CHECKPOINT), device="cpu", dtype=torch.float16,
             include_prefixes=("encoder.", "quant_conv.", "decoder.", "post_quant_conv."),
         )
-        model.decoder.forward = types.MethodType(_debug_full_grid_decoder_forward, model.decoder)
-        model._decode_pixels = types.MethodType(_debug_full_grid_decode_pixels, model)
         _model = model
         print("[DEBUG VAE] Combined encoder + decoder loaded.", flush=True)
     return _model
@@ -286,56 +283,30 @@ def run_test():
             array = np.asarray(image, dtype=np.uint8).copy()
 
         model = get_model()
-        # Single-image diagnostic: encode the complete image grid in one pass.
-        print(
-            f"[DEBUG VAE] Direct full-image encode/decode: {width}x{height}; "
-            f"decoder_rope_axes={model.decoder.pos_embed.axes}",
-            flush=True,
-        )
-        # Faithful single-image path from ComfyUI MiniMaxH3VideoVAE, without
-        # spatial tiling: normalize pixels, call encoder directly, keep final
-        # temporal posterior cell, then decode a repeated latent clip and retain
-        # its first real frame.
-        pixels = torch.from_numpy(array).permute(2, 0, 1).unsqueeze(0).unsqueeze(2)
+        vae = StandaloneComfyVAE(model)
+        # Exact default-node sequence: VAEEncode -> LATENT(samples) -> VAEDecode.
+        pixels = torch.from_numpy(array).unsqueeze(0).to(torch.float32).div_(255.0)
         del array, image
-        print(f"[DEBUG VAE] Encoding ONE image {width}x{height} (no tiling)", flush=True)
+        print(f"[DEBUG VAE] ComfyUI default VAE Encode node: {width}x{height}", flush=True)
         model.encoder.to("cuda")
         model.quant_conv.to("cuda")
         try:
             with torch.inference_mode():
-                x = pixels.to(device="cuda", dtype=torch.float32).div_(127.5).sub_(1.0)
-                x = ((x + 1.0) * 0.5 - model.pixel_mean.to(x)) / model.pixel_std.to(x)
-                x = x.to(dtype=torch.float16)
-                # True full-image encode: one encoder pass over the entire image.
-                moments = model._encode_moments(x).float()[:, :, -1:]
-                mean = moments[:, :model.z_dim]
-                latent = ((mean - model.latents_mean.to(mean)) / model.latents_std.to(mean))
-                latent = latent.detach().to("cpu", dtype=torch.float32).contiguous()
-                del x, moments, mean
+                latent_dict = VAEEncode().encode(vae, pixels)[0]
+                latent = latent_dict["samples"].detach().to("cpu", dtype=torch.float32).contiguous()
+                del latent_dict
         finally:
             release_encoder(model)
             del pixels
         torch.cuda.synchronize()
-        print(f"[DEBUG VAE] Encoded latent: {tuple(latent.shape)}; starting decode", flush=True)
+        print(f"[DEBUG VAE] Node latent: {tuple(latent.shape)}; ComfyUI default VAE Decode node", flush=True)
 
-        # Canonical one-token decode, but call the decoder on the complete
-        # latent grid directly in one decoder pass.
         with torch.inference_mode():
-            z = latent.to(device=model.device, dtype=model.dtype)
-            z = z * model.latents_std.to(z) + model.latents_mean.to(z)
-            # True full-grid decode: one decoder pass over the complete latent grid.
-            plan = __import__("engine.h3_native.vae", fromlist=["TemporalPlan"]).TemporalPlan.of(
-                1, model.clip_length, model.token_drop, ratio_t=model.patch_size_t
-            )
-            clip = z.expand(-1, -1, plan.chunk_tokens, -1, -1)
-            frame = slice(plan.pre_padding, plan.pre_padding + 1)
-            frame_raw = model._decode_pixels(clip)[:, :, frame]
-            decoded = model._finalize(frame_raw).float()
-            del z, clip, frame_raw
-            decoded = ((decoded + 1.0) * 0.5).clamp_(0.0, 1.0)
+            decoded = VAEDecode().decode(vae, {"samples": latent})[0]
         torch.cuda.synchronize()
-        frame = decoded[0, :, 0].detach().cpu()
-        rgb = (frame.permute(1, 2, 0).numpy() * 255.0).round().clip(0, 255).astype(np.uint8)
+        frame = decoded[0].detach().cpu()
+
+        rgb = (frame.numpy() * 255.0).round().clip(0, 255).astype(np.uint8)
         OUT.mkdir(parents=True, exist_ok=True)
         target = OUT / "vae_roundtrip.png"
         Image.fromarray(rgb, "RGB").save(target)
