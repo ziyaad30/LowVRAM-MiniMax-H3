@@ -8,9 +8,9 @@ function renderJob(j){const state=j.state||"idle",total=j.total||0,done=j.progre
  $("job-state").textContent=state.toUpperCase();$("metric-time").textContent=time(elapsed);$("metric-block").textContent=total?done+" / "+total:"—";
  progress(total?done/total*100:state==="completed"?100:0,total?"Transformer blocks · "+done+" / "+total:busy?"Preparing model and prompt conditioning":"Waiting for a generation");
  $("generate").disabled=busy||!runtimeReady;$("generate").textContent=state==="cancelling"?"Stopping…":busy?"Generating…":runtimeReady?"Generate video + audio":"Complete system setup first";$("cancel").disabled=!busy;
- if(state!==previousState){log("Job "+state,state==="error"?"error":state==="completed"?"success":"");previousState=state;}
+ if(state!==previousState){log(state==="error"?(j.error||"Generation failed"):"Job "+state,state==="error"?"error":state==="completed"?"success":"");previousState=state;}
  if(total&&done>0){if(done!==lastProgress){eta=Math.max(0,(total-done)*(elapsed/done));lastProgress=done;}if(done!==lastLoggedBlock&&(done===1||done===total||done%5===0)){log("Transformer block "+done+" / "+total);lastLoggedBlock=done;}$("metric-eta").textContent=done>=total?"Finalizing…":time(eta);}else $("metric-eta").textContent=busy?"Preparing…":"—";
- if(state==="error"&&previousState!=="error")log(j.error||"Generation failed","error");
+
  if(state==="completed"&&j.result){progress(100,"Generation complete");$("metric-eta").textContent="Complete";const x=j.result;if(x.video_url){$("result-video").src=x.video_url;$("result-video").hidden=false;$("video-empty").hidden=true;$("video-link").href=x.video_url;}if(x.audio_url){$("result-audio").src=x.audio_url;$("result-audio").hidden=false;$("audio-link").href=x.audio_url;}$("result-links").hidden=false;}
 }
 async function system(){try{const r=await fetch("/api/system",{cache:"no-store"});if(!r.ok)throw Error("telemetry unavailable");const d=await r.json();$("gpu-usage").textContent=d.gpu.available?d.gpu.used_gb+" / "+d.gpu.total_gb+" GB":"—";$("ram-usage").textContent=d.ram.used_gb+" / "+d.ram.total_gb+" GB";$("process-ram").textContent=d.process.rss_gb+" GB";$("cpu-usage").textContent=d.cpu_percent+"%";$("metric-ram").textContent=d.process.rss_mib+" MiB";}catch(e){$("process-ram").textContent="—";}}
