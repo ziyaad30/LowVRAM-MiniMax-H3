@@ -1,38 +1,16 @@
 """Standalone low-VRAM MiniMax H3 INT8 ConvRot video decoder."""
 from __future__ import annotations
 import gc
-import os
 import types
 from pathlib import Path
 import torch
 from .h3_native.vae import load_h3_video_vae, token_ids, unpatch_rows
-from .h3_native.loader import load_module_from_safetensors
 from .memory import cuda_memory_snapshot, host_memory_snapshot
 
 DTYPE = torch.float16
 
-# Release cached CUDA allocations periodically while streaming decoder blocks.
-# Set H3_VAE_CLEANUP_EVERY_BLOCKS=0 to disable periodic cleanup.
-def _cleanup_interval() -> int:
-    raw = os.environ.get("H3_VAE_CLEANUP_EVERY_BLOCKS", "4")
-    try:
-        value = int(raw)
-    except ValueError as exc:
-        raise ValueError("H3_VAE_CLEANUP_EVERY_BLOCKS must be a non-negative integer.") from exc
-    if value < 0:
-        raise ValueError("H3_VAE_CLEANUP_EVERY_BLOCKS must be a non-negative integer.")
-    return value
-
-
-def _release_cuda_cache() -> tuple[float, float]:
-    """Collect unreachable temporaries and return unused CUDA allocator blocks."""
-    gc.collect()
-    torch.cuda.empty_cache()
-    allocated = torch.cuda.memory_allocated() / (1024 ** 2)
-    reserved = torch.cuda.memory_reserved() / (1024 ** 2)
-    return allocated, reserved
-
 def _streaming_decoder_forward(self, x):
+    """Run with CPU-resident weights, staging one transformer block on CUDA."""
     batch, _, frames, height, width = x.shape
     device = torch.device("cuda:0")
     x = x.to(device=device, dtype=DTYPE)
@@ -45,7 +23,6 @@ def _streaming_decoder_forward(self, x):
     registers = self.register_tokens.to(device=device, dtype=hidden.dtype).expand(batch, -1, -1)
     hidden = torch.cat([hidden, registers, torch.zeros_like(hidden[:, :1, :])], dim=1)
     del registers
-
     self.pos_embed.to(device=device)
     try:
         ids = token_ids((frames, height, width), device, torch.float32)
@@ -54,36 +31,16 @@ def _streaming_decoder_forward(self, x):
     finally:
         self.pos_embed.to(device="cpu")
     del ids, suffix
-
     total = len(self.transformer_blocks)
-    cleanup_every = _cleanup_interval()
     for index, block in enumerate(self.transformer_blocks):
-        prefix = f"decoder.transformer_blocks.{index}."
-        load_module_from_safetensors(
-            self, self._h3_checkpoint_path, prefix, block, dtype=DTYPE
-        )
+        print(f"\r[H3 VAE] Decoder block {index + 1}/{total}", end="", flush=True)
         block.to(device=device)
         try:
             hidden = block(hidden, rope)
         finally:
-            # Drop this block's host and device weights. The next iteration
-            # reloads only its own tensors from the checkpoint.
-            block.to(device="meta")
-            gc.collect()
-        completed = index + 1
-        if cleanup_every and (completed % cleanup_every == 0 or completed == total):
-            allocated, reserved = _release_cuda_cache()
-            print(
-                f"\r[H3 VAE] Blocks {completed}/{total} | "
-                f"CUDA {allocated:.0f} MB allocated / {reserved:.0f} MB reserved",
-                end="",
-                flush=True,
-            )
-        elif completed % 4 == 0 or completed == total:
-            print(f"\r[H3 VAE] Decoder blocks {completed}/{total}", end="", flush=True)
+            block.to(device="cpu")
     print(flush=True)
     del rope
-
     self.norm_out.to(device=device)
     try:
         hidden = self.norm_out(hidden)
@@ -108,7 +65,7 @@ def _streaming_decode_pixels(self, z):
     return self.decoder(z)
 
 class H3VideoDecoder:
-    """Disk-backed H3 VAE; only the active transformer block is resident."""
+    """CPU-resident H3 VAE; stage only the active transformer block on CUDA."""
     def __init__(self, checkpoint: str | Path):
         if not torch.cuda.is_available():
             raise RuntimeError("H3 video VAE decoding requires CUDA.")
@@ -116,11 +73,10 @@ class H3VideoDecoder:
         if not self.checkpoint.is_file():
             raise FileNotFoundError(f"H3 video VAE checkpoint not found: {self.checkpoint}")
         print(f"[H3 VAE] Loading INT8 ConvRot decoder: {self.checkpoint}", flush=True)
-        self.model = load_h3_video_vae(
-            str(self.checkpoint), device="cpu", dtype=DTYPE,
-            skip_prefixes=("decoder.transformer_blocks.",),
-        )
-        self.model._h3_checkpoint_path = str(self.checkpoint)
+        # Keep the complete checkpoint-backed decoder resident in system RAM.
+        # During inference, stage one already-loaded transformer block at a time
+        # to CUDA, matching the original CPU-resident VAE execution strategy.
+        self.model = load_h3_video_vae(str(self.checkpoint), device="cpu", dtype=DTYPE)
         self.model.decoder.forward = types.MethodType(_streaming_decoder_forward, self.model.decoder)
         self.model._decode_pixels = types.MethodType(_streaming_decode_pixels, self.model)
         self._closed = False
@@ -128,7 +84,7 @@ class H3VideoDecoder:
         self.last_host_memory = {"available": False}
         print(
             f"[H3 VAE] Ready; {len(self.model.decoder.transformer_blocks)} transformer "
-            "blocks will be loaded from disk one at a time.",
+            "blocks are CPU-resident and will be staged to CUDA one at a time.",
             flush=True,
         )
 
