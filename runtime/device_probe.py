@@ -90,6 +90,6 @@ def collect_device_status(
         "model": _file_status(model_path, "Q3_K FL2VA GGUF"),
         "qwen": _file_status(qwen_path, "Qwen GGUF with llama_get_layer_output support"),
         "clip_projection": _file_status(projection_path, "H3 ClipProj-v3.1 safetensors"),
-        "video_vae": _file_status(video_vae_path, "LightVAE-Lite H3 video decoder safetensors"),
+        "video_vae": _file_status(video_vae_path, "MiniMax H3 LightVAE-Lite INT8 ConvRot safetensors"),
         "audio_vae": _file_status(audio_vae_path, "MiniMax H3 FP32 audio decoder safetensors"),
     }
