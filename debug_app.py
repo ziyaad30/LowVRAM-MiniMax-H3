@@ -15,7 +15,7 @@ import scalerack
 from safetensors import safe_open
 
 from management.settings import SETTINGS
-from engine.h3_native.vae import load_h3_video_vae
+from engine.h3_native.vae import load_h3_video_vae, TemporalPlan
 from engine.video_vae import _streaming_decoder_forward, _streaming_decode_pixels
 
 ROOT = Path(__file__).resolve().parent
@@ -213,15 +213,11 @@ def run_test():
             array = np.asarray(image, dtype=np.uint8).copy()
 
         model = get_model()
-        # This diagnostic is a single-image round-trip, not a tiled generation
-        # benchmark. Keep the entire reference image in one encoder/decoder tile;
-        # the stock 256px tile grid creates visible seams/mosaic artifacts when
-        # the image is larger than one tile. The decoder still streams transformer
-        # blocks to CUDA, so only the spatial tile size changes here.
-        model.tile_size = max(int(model.tile_size), width, height)
+        # Single-image diagnostic: bypass tiled_moments and tiled_canvas
+        # completely. The test must decode the entire latent grid in one pass.
         print(
-            f"[DEBUG VAE] Single spatial tile: {width}x{height}; "
-            f"tile_size={model.tile_size}; decoder_rope_axes={model.decoder.pos_embed.axes}",
+            f"[DEBUG VAE] Direct full-image encode/decode: {width}x{height}; "
+            f"decoder_rope_axes={model.decoder.pos_embed.axes}",
             flush=True,
         )
         # Faithful single-image path from ComfyUI MiniMaxH3VideoVAE, without
@@ -238,10 +234,9 @@ def run_test():
                 x = pixels.to(device="cuda", dtype=torch.float32).div_(127.5).sub_(1.0)
                 x = ((x + 1.0) * 0.5 - model.pixel_mean.to(x)) / model.pixel_std.to(x)
                 x = x.to(dtype=torch.float16)
-                # Use the codec's canonical single-image encode path. _encode()
-                # performs the one-frame temporal trim used by ComfyUI before
-                # posterior mean extraction and latent normalization.
-                moments = model._encode(x).float()
+                # Same one-frame encoder operation, calling encoder + quant_conv
+                # directly so the spatial tiling helper cannot execute.
+                moments = model._encode_moments(x).float()[:, :, -1:]
                 mean = moments[:, :model.z_dim]
                 latent = ((mean - model.latents_mean.to(mean)) / model.latents_std.to(mean))
                 latent = latent.detach().to("cpu", dtype=torch.float32).contiguous()
@@ -252,11 +247,21 @@ def run_test():
         torch.cuda.synchronize()
         print(f"[DEBUG VAE] Encoded latent: {tuple(latent.shape)}; starting decode", flush=True)
 
-        # Use the canonical ComfyUI decode iterator for a one-token latent.
-        # It expands the latent to the trained clip length, drops temporal
-        # warm-up frames, and applies the VAE pixel-statistics finalization.
+        # Canonical one-token decode, but call the decoder on the complete
+        # latent grid directly. No tiled_canvas, per-tile RoPE or blending.
         with torch.inference_mode():
-            decoded = next(model.decode_to_pixel_frames(latent)).float()
+            z = latent.to(device=model.device, dtype=model.dtype)
+            z = z * model.latents_std.to(z) + model.latents_mean.to(z)
+            plan = TemporalPlan.of(
+                z.shape[2], model.clip_length, model.token_drop,
+                ratio_t=model.patch_size_t,
+            )
+            clip = z.expand(-1, -1, plan.chunk_tokens, -1, -1)
+            raw = model._decode_pixels(clip)
+            decoded = model._finalize(
+                raw[:, :, plan.pre_padding:plan.pre_padding + 1]
+            ).float()
+            del z, clip, raw
             decoded = ((decoded + 1.0) * 0.5).clamp_(0.0, 1.0)
         torch.cuda.synchronize()
         frame = decoded[0, :, 0].detach().cpu()
