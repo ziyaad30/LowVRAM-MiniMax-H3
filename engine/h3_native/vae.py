@@ -927,6 +927,9 @@ class AutoencoderKLH3Video(nn.Module):
 
         self.encoder = EncoderFCN3D(ch=ch, ch_mult=ch_mult, space_down=space_down,
                                     time_down=time_down, kept_blocks=encoder_kept_blocks)
+        # ComfyUI applies this checkpoint projection after the encoder. Omitting
+        # it produces latents in the wrong channel basis and a corrupted decode.
+        self.quant_conv = nn.Conv3d(2 * Z_CHANNELS, 2 * Z_CHANNELS, kernel_size=1)
         self.decoder = ViTDecoder(self.patch_size, dim=dim, num_layers=num_layers,
                                   patch_size_t=self.patch_size_t,
                                   rope_dim_ratio=VIDEO_ROPE_DIM_RATIO, rope_axes=3)
@@ -957,7 +960,7 @@ class AutoencoderKLH3Video(nn.Module):
                 height * self.patch_size, width * self.patch_size)
 
     def _encode_moments(self, x: torch.Tensor) -> torch.Tensor:
-        return self.encoder(x)
+        return self.quant_conv(self.encoder(x))
 
     def _tiled_moments(self, x: torch.Tensor) -> torch.Tensor:
         return tiled_moments(x, self._encode_moments, self.patch_size,
