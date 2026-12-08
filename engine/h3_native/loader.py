@@ -182,7 +182,7 @@ def load_codec(vae_path, device, *, what, construct: Callable, dtype=None,
 
 
 def load_module_from_safetensors(model, checkpoint_path, source_prefix, module, *,
-                                 dtype=torch.float16):
+                                 dtype=torch.float16, require_convrot=True):
     """Materialize one meta-device module from a safetensors prefix.
 
     Only tensors belonging to this module are read. The caller can move the
@@ -248,7 +248,7 @@ def load_module_from_safetensors(model, checkpoint_path, source_prefix, module, 
         raise RuntimeError(f"Incomplete module {source_prefix}; missing {missing[:8]}")
     if scales:
         raise RuntimeError(f"Orphan quantization scales in {source_prefix}: {list(scales)[:4]}")
-    if not convrot_count:
+    if require_convrot and not convrot_count:
         raise RuntimeError(f"No ConvRot weights found in {source_prefix}")
     module.eval().requires_grad_(False)
     return module
