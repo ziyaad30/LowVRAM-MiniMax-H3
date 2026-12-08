@@ -16,7 +16,7 @@ class Settings:
     debug: bool = False
     secret_key: str = "lowvram-h3-local"
     model_path: Path = LOCAL_MODELS_DIR / "diffusion_models" / "minimax_h3_fl2va_pruned-Q3_K.gguf"
-    qwen_model_path: Path = LOCAL_MODELS_DIR / "clip" / "Qwen3VL-4B-Instruct-Q4_K_M.gguf"
+    qwen_model_path: Path = LOCAL_MODELS_DIR / "text_encoders" / "Qwen3VL-4B-Instruct-Q4_K_M.gguf"
     clip_projection_path: Path = LOCAL_MODELS_DIR / "clip_projections" / "mmh3-4b-ClipProj-v3.1.safetensors"
     video_vae_path: Path = LOCAL_MODELS_DIR / "vae" / "minimax_h3_lightvae_lite_vae_int8_convrot.safetensors"
     audio_vae_path: Path = LOCAL_MODELS_DIR / "vae" / "minimax_h3_audio_vae_fp32.safetensors"
