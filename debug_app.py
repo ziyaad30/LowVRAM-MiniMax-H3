@@ -18,7 +18,7 @@ from management.settings import SETTINGS
 from engine.h3_native.vae import load_h3_video_vae, TemporalPlan, token_ids, unpatch_rows
 from engine.h3_native.dynamo import mark_token_axis
 
-def _debug_full_grid_decoder_forward(self, x):
+def _debug_full_grid_decoder_forward(self, x, full_dims=None, offset=None):
     """Canonical H3 decoder forward, staging weights block-by-block for low VRAM.
 
     This path processes the complete latent grid in one decoder pass.
@@ -40,7 +40,10 @@ def _debug_full_grid_decoder_forward(self, x):
 
     axes = self.pos_embed.axes
     dims = (frames, height, width)[-axes:]
-    ids = token_ids(dims, device, torch.float32)
+    rope_full_dims = None if full_dims is None else tuple(full_dims[-axes:])
+    rope_offset = None if offset is None else tuple(offset[-axes:])
+    ids = token_ids(dims, device, torch.float32,
+                    full_dims=rope_full_dims, offset=rope_offset)
     suffix = torch.zeros(1 + self.num_register_tokens, axes, device=device, dtype=ids.dtype)
     self.pos_embed.to(device)
     try:
@@ -78,14 +81,14 @@ def _debug_full_grid_decoder_forward(self, x):
                         self.patch_size_t, self.patch_size)
 
 
-def _debug_full_grid_decode_pixels(self, z):
+def _debug_full_grid_decode_pixels(self, z, full_dims=None, offset=None):
     device = torch.device("cuda:0")
     self.post_quant_conv.to(device)
     try:
         projected = self.post_quant_conv(z.to(device=device, dtype=self.dtype))
     finally:
         self.post_quant_conv.to("cpu")
-    return self.decoder(projected)
+    return self.decoder(projected, full_dims=full_dims, offset=offset)
 
 
 ROOT = Path(__file__).resolve().parent
@@ -326,7 +329,13 @@ def run_test():
                 ratio_t=model.patch_size_t,
             )
             clip = z.expand(-1, -1, plan.chunk_tokens, -1, -1)
-            raw = model._decode_pixels(clip)
+            # Match ComfyUI's spatial tile canvas. Each tile must receive its
+            # global RoPE offset and be blended with its neighbours; decoding the
+            # whole image in one ViT pass resets the learned spatial scale and
+            # produces the square/patch grid seen in the diagnostic.
+            raw = model._tiled_decode(
+                clip, frames=slice(plan.pre_padding, plan.pre_padding + 1)
+            )
             # Match ComfyUI's stock still-image path: repeat to a complete
             # temporal block and retain the first real frame after pre-padding.
             decoded = model._finalize(
