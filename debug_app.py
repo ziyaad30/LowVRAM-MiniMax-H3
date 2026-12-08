@@ -227,9 +227,11 @@ def run_test():
                 x = pixels.to(device="cuda", dtype=torch.float32).div_(127.5).sub_(1.0)
                 x = ((x + 1.0) * 0.5 - model.pixel_mean.to(x)) / model.pixel_std.to(x)
                 x = x.to(dtype=torch.float16)
-                moments = model._tiled_moments(x).float()
-                moments = moments[:, :, -1:, :, :]  # ComfyUI _adaptive_encode(): one-image temporal trim
-                mean = torch.chunk(moments, 2, dim=1)[0]
+                # Use the codec's canonical single-image encode path. _encode()
+                # performs the one-frame temporal trim used by ComfyUI before
+                # posterior mean extraction and latent normalization.
+                moments = model._encode(x).float()
+                mean = moments[:, :model.z_dim]
                 latent = ((mean - model.latents_mean.to(mean)) / model.latents_std.to(mean))
                 latent = latent.detach().to("cpu", dtype=torch.float32).contiguous()
                 del x, moments, mean
@@ -239,23 +241,16 @@ def run_test():
         torch.cuda.synchronize()
         print(f"[DEBUG VAE] Encoded latent: {tuple(latent.shape)}; starting decode", flush=True)
 
-        # Match ComfyUI MiniMaxH3VideoVAE.decode() exactly for a still latent:
-        # repeat to tokens_chunk_size, then keep the first non-padding frame.
-        # clip_length=17 and temporal compression=4 => 5 tokens, frame index 3.
-        z = latent.to(device="cuda", dtype=torch.float16)
-        z = z * model.latents_std.to(z) + model.latents_mean.to(z)
-        tokens_chunk_size = (model.clip_length + model.patch_size_t - 1) // model.patch_size_t
-        frame_pre_padding = (-model.clip_length) % model.patch_size_t
-        z = z.repeat(1, 1, tokens_chunk_size, 1, 1)
-        keep_frame = slice(frame_pre_padding, frame_pre_padding + 1)
+        # Use the canonical ComfyUI decode iterator for a one-token latent.
+        # It expands the latent to the trained clip length, drops temporal
+        # warm-up frames, and applies the VAE pixel-statistics finalization.
         with torch.inference_mode():
-            decoded = model._tiled_decode(z, frames=keep_frame)
-            decoded = model._finalize(decoded).float()
+            decoded = next(model.decode_to_pixel_frames(latent)).float()
             decoded = ((decoded + 1.0) * 0.5).clamp_(0.0, 1.0)
         torch.cuda.synchronize()
         frame = decoded[0, :, 0].detach().cpu()
         rgb = (frame.permute(1, 2, 0).numpy() * 255.0).round().clip(0, 255).astype(np.uint8)
-        del z
+        del decoded
         OUT.mkdir(parents=True, exist_ok=True)
         target = OUT / "vae_roundtrip.png"
         Image.fromarray(rgb, "RGB").save(target)
