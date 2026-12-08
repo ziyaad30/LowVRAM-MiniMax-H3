@@ -61,6 +61,23 @@ def metrics(a: Image.Image, b: Image.Image) -> dict:
     }
 
 
+def tensor_metrics(a: torch.Tensor, b: torch.Tensor) -> dict:
+    aa, bb = a.detach().float().cpu(), b.detach().float().cpu()
+    result = {"shape_a": list(aa.shape), "shape_b": list(bb.shape)}
+    if aa.shape != bb.shape:
+        result["same_shape"] = False
+        return result
+    diff = aa - bb
+    mse = float(torch.mean(diff.square()))
+    result.update({
+        "same_shape": True,
+        "mae": round(float(diff.abs().mean()), 8),
+        "rmse": round(float(mse ** 0.5), 8),
+        "max_abs": round(float(diff.abs().max()), 8),
+    })
+    return result
+
+
 def save_comparison(path: Path, images: list[tuple[str, Image.Image]]) -> None:
     w, h = images[0][1].size
     label_h = 34
@@ -166,6 +183,7 @@ def main():
     image_tensor = torch.from_numpy(rgb).unsqueeze(0).contiguous()
     with torch.inference_mode():
         comfy_latent = comfy_vae.encode(image_tensor)
+        comfy_latent_cpu = comfy_latent.detach().to("cpu", dtype=torch.float32).contiguous()
         comfy_decoded = comfy_vae.decode(comfy_latent)
         comfy_image = tensor_image(comfy_decoded)
         cross_decoded = comfy_vae.decode(standalone_latent)
@@ -194,6 +212,8 @@ def main():
         "input": str(args.image),
         "size": [args.width, args.height],
         "standalone_latent_shape": list(standalone_latent.shape),
+        "comfyui_latent_shape": list(comfy_latent_cpu.shape),
+        "normalized_latent_difference": tensor_metrics(comfy_latent_cpu, standalone_latent),
         "comfyui_vs_standalone_roundtrip": metrics(comfy_image, standalone_image),
         "standalone_vs_comfy_decoder_on_same_latent": metrics(standalone_image, cross_image),
         "files": {
