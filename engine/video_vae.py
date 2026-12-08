@@ -5,7 +5,8 @@ import types
 from pathlib import Path
 import numpy as np
 import torch
-from .h3_native.vae import load_h3_video_vae, token_ids, unpatch_rows, LATENTS_MEAN, LATENTS_STD
+from .h3_native.vae import load_h3_video_vae, token_ids, unpatch_rows
+from .h3_native.comfy_nodes import StandaloneComfyVAE
 from .memory import cuda_memory_snapshot, host_memory_snapshot
 
 DTYPE = torch.float16
@@ -163,36 +164,33 @@ class H3ImageConditionEncoder:
         with Image.open(image_path) as source:
             rgb = source.convert("RGB")
             scale = max(width / rgb.width, height / rgb.height)
-            resized_width = max(width, int(round(rgb.width * scale)))
-            resized_height = max(height, int(round(rgb.height * scale)))
-            # Match the verified LTX-2.3 first-frame preprocessing: preserve
-            # aspect ratio, Magic Kernel Sharp 2021 resize, then center crop.
-            resized = scalerack.magic_kernel_sharp(
-                rgb, width=resized_width, height=resized_height, version=2021
-            )
+            resized_width = max(width, int(np.ceil(rgb.width * scale)))
+            resized_height = max(height, int(np.ceil(rgb.height * scale)))
+            # Exact debug_app.py preprocessing: Magic Kernel Sharp 2021,
+            # resize-to-cover, then centered crop.
+            if (resized_width, resized_height) != rgb.size:
+                resized = scalerack.magic_kernel_sharp(
+                    rgb, width=resized_width, height=resized_height, version=2021
+                )
+            else:
+                resized = rgb
             left = (resized_width - width) // 2
             top = (resized_height - height) // 2
             image = resized.crop((left, top, left + width, top + height))
             array = np.asarray(image, dtype=np.uint8).copy()
-        pixels = torch.from_numpy(array).permute(2, 0, 1).contiguous()
-        x = pixels.unsqueeze(0).unsqueeze(2).to(device="cuda:0", dtype=DTYPE)
-        del pixels, array, image
-        self.model.encoder.to(device="cuda:0")
-        self.model.quant_conv.to(device="cuda:0")
+        # Reuse the exact same VAE adapter as debug_app.py's VAEEncode node.
+        pixels = torch.from_numpy(array).unsqueeze(0).to(torch.float32).div_(255.0)
+        del array, image
+        self.model.encoder.to("cuda")
+        self.model.quant_conv.to("cuda")
         try:
-            x = ((x.float() / 255.0 - self.model.pixel_mean.to(device=x.device)) /
-                 self.model.pixel_std.to(device=x.device)).to(dtype=DTYPE)
-            # Match debug_app.py's VAEEncode -> StandaloneComfyVAE.encode
-            # exactly: one full-frame encoder pass, posterior mean, no tiled wrapper.
-            moments = self.model._encode_moments(x).float()[:, :, -1:]
-            mean = moments.chunk(2, dim=1)[0]
-            latent = (mean - torch.tensor(LATENTS_MEAN, device=mean.device).view(1, 24, 1, 1, 1)) / \
-                     torch.tensor(LATENTS_STD, device=mean.device).view(1, 24, 1, 1, 1)
-            latent = latent.detach().to(device="cpu", dtype=torch.float32).contiguous()
+            with torch.inference_mode():
+                latent = StandaloneComfyVAE(self.model).encode(pixels)
+                latent = latent.detach().to(device="cpu", dtype=torch.float32).contiguous()
         finally:
-            self.model.encoder.to(device="cpu")
-            self.model.quant_conv.to(device="cpu")
-            del x
+            self.model.encoder.to("cpu")
+            self.model.quant_conv.to("cpu")
+            del pixels
             gc.collect()
             torch.cuda.empty_cache()
         expected = (1, 24, 1, height // 16, width // 16)
