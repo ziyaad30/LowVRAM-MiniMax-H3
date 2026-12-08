@@ -62,8 +62,17 @@ def _streaming_decoder_forward(self, x):
             hidden = block(hidden, rope)
         finally:
             block.to(device="cpu")
-        if (index + 1) % 4 == 0 or index + 1 == total:
-            print(f"\r[H3 VAE] Decoder blocks {index + 1}/{total}", end="", flush=True)
+        completed = index + 1
+        if cleanup_every and (completed % cleanup_every == 0 or completed == total):
+            allocated, reserved = _release_cuda_cache()
+            print(
+                f"\r[H3 VAE] Blocks {completed}/{total} | "
+                f"CUDA {allocated:.0f} MB allocated / {reserved:.0f} MB reserved",
+                end="",
+                flush=True,
+            )
+        elif completed % 4 == 0 or completed == total:
+            print(f"\r[H3 VAE] Decoder blocks {completed}/{total}", end="", flush=True)
     print(flush=True)
     del rope
 
