@@ -141,7 +141,7 @@ class H3ImageConditionEncoder:
         print(f"[H3 I2V] Loading video-VAE encoder: {self.checkpoint}", flush=True)
         self.model = load_h3_video_vae(
             str(self.checkpoint), device="cpu", dtype=DTYPE,
-            skip_prefixes=("decoder.",), include_prefixes=("encoder.",),
+            skip_prefixes=("decoder.",), include_prefixes=("encoder.", "quant_conv."),
         )
         self._closed = False
 
@@ -158,6 +158,7 @@ class H3ImageConditionEncoder:
         x = pixels.unsqueeze(0).unsqueeze(2).to(device="cuda:0", dtype=DTYPE)
         del pixels, array, image
         self.model.encoder.to(device="cuda:0")
+        self.model.quant_conv.to(device="cuda:0")
         try:
             x = ((x.float() / 255.0 - self.model.pixel_mean.to(device=x.device)) /
                  self.model.pixel_std.to(device=x.device)).to(dtype=DTYPE)
@@ -168,6 +169,7 @@ class H3ImageConditionEncoder:
             latent = latent.detach().to(device="cpu", dtype=torch.float32).contiguous()
         finally:
             self.model.encoder.to(device="cpu")
+            self.model.quant_conv.to(device="cpu")
             del x
             gc.collect()
             torch.cuda.empty_cache()
