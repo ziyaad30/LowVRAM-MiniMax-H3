@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import threading
+import gc
 from datetime import datetime
 from pathlib import Path
 from typing import Callable
@@ -108,6 +109,12 @@ class H3Pipeline:
             progress_callback=report_progress,
         )
         del text_states
+        # The FL2VA GGUF mapping and CPU block descriptors are no longer needed
+        # once sampling has returned latents. Release them before loading the
+        # much larger video VAE and materializing decoded frames.
+        self.close()
+        del model
+        gc.collect()
         if self._cancel_event.is_set():
             raise GenerationCancelled("Generation cancelled after FL2VA sampling.")
 
