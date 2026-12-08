@@ -328,10 +328,13 @@ def run_test():
                 z.shape[2], model.clip_length, model.token_drop,
                 ratio_t=model.patch_size_t,
             )
-            clip = z.expand(-1, -1, plan.chunk_tokens, -1, -1)
+            # Match ComfyUI's still-latent temporal padding exactly.
+            # _decode_temporal_chunks(1) pads a one-token latent by six tokens:
+            # the decoder receives seven copies, not merely tokens_chunk_size (5).
+            # It then drops frame_pre_padding (3) and retains the first real frame.
+            clip = z.expand(-1, -1, z.shape[2] + plan.pad_tokens, -1, -1)
             # NO SPATIAL TILING: run the decoder once over the complete latent
-            # grid. The still-image latent is repeated only along time to provide
-            # the decoder's required temporal context.
+            # grid. Only temporal padding is applied, matching ComfyUI.
             # This diagnostic explicitly disables spatial tiling. Decode the
             # complete latent grid in one pass; only temporal warm-up frames are
             # discarded. The custom decoder stages transformer blocks to CUDA.
