@@ -979,25 +979,16 @@ class AutoencoderKLH3Video(nn.Module):
         return self.quant_conv(self.encoder(x))
 
     def _tiled_moments(self, x: torch.Tensor) -> torch.Tensor:
-        return tiled_moments(x, self._encode_moments, self.patch_size,
-                             self.tile_size, self.tile_blend)
+        """Compatibility name; deliberately performs one full-image encoder pass."""
+        return self._encode_moments(x)
 
     def _decode_pixels(self, z: torch.Tensor, full_dims=None, offset=None) -> torch.Tensor:
         """Un-normalized latent -> raw decoder pixels; optional global RoPE for spatial tiles."""
         return self.decoder(self.post_quant_conv(z), full_dims=full_dims, offset=offset)
 
     def _tiled_decode(self, z: torch.Tensor, frames: slice = slice(None)) -> torch.Tensor:
-        """ComfyUI-compatible spatial decode: each tile uses tile-local RoPE coordinates.
-
-        ComfyUI's MiniMaxH3VideoVAE.tiled_decode calls _decode_pixels(tile) without
-        full-grid dimensions or offsets. Passing global coordinates here changes every
-        tile's positional embeddings and produces a different image from ComfyUI.
-        """
-        return tiled_canvas(
-            z,
-            lambda tile, _offset: self._decode_pixels(tile)[:, :, frames],
-            self.patch_size, self.tile_size, self.tile_blend,
-        )
+        """Compatibility name; deliberately performs one full-latent-grid decoder pass."""
+        return self._decode_pixels(z)[:, :, frames]
 
     def decode_to_pixel_frames(self, latents: torch.Tensor) -> Iterator[torch.Tensor]:
         """Canonical latent -> clamped frames, handed out as they are decoded."""
