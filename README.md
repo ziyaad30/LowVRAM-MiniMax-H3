@@ -23,44 +23,45 @@ The standalone Flask interface, job manager, block-level progress/cancellation, 
 
 ## Model files
 
-Place the following files in the indicated paths, or set the matching environment variables:
+The application uses fixed paths in `management/settings.py`, matching the local ComfyUI model directory:
 
-| Purpose | Default path | Environment variable |
-| --- | --- | --- |
-| FL2VA transformer (Q3_K) | `models/diffusion_models/minimax_h3_fl2va_pruned-Q3_K.gguf` | `H3_MODEL_PATH` |
-| Qwen text encoder GGUF | No default filename | `H3_QWEN_PATH` |
-| H3 ClipProj-v3.1 | No default filename | `H3_CLIP_PROJECTION_PATH` |
-| LightVAE-Lite video decoder | `models/vae/lightvae-lite-h3-decoder.safetensors` | `H3_VIDEO_VAE_PATH` |
-| H3 FP32 audio decoder | `models/vae/minimax_h3_audio_vae_fp32.safetensors` | `H3_AUDIO_VAE_PATH` |
+| Purpose | Exact default path |
+| --- | --- |
+| FL2VA transformer (Q3_K) | `models\diffusion_models\minimax_h3_fl2va_pruned-Q3_K.gguf` |
+| Qwen3-VL 4B text encoder | `models\clip\Qwen3VL-4B-Instruct-Q4_K_M.gguf` |
+| H3 ClipProj-v3.1 | `models\clip_projections\mmh3-4b-ClipProj-v3.1.safetensors` |
+| LightVAE-Lite INT8 ConvRot video decoder | `models\vae\minimax_h3_lightvae_lite_vae_int8_convrot.safetensors` |
+| H3 FP32 audio decoder | `models\vae\minimax_h3_audio_vae_fp32.safetensors` |
 
-The Qwen GGUF and ClipProj filenames vary by installation, so they must be explicitly configured. The Qwen GGUF must work with the project's modified `llama-cpp-python` build exposing `llama_get_layer_output`.
+Model weights are not included in this repository. The paths are defined directly in `management/settings.py`; no environment variables are required. Change those constants there only if your model folder is somewhere else.
 
-Model weights are not included in this repository.
+### Qwen download
+
+Use the official Qwen GGUF repository. For this 4 GB GPU setup, start with **Q4_K_M (about 2.5 GB)**:
+
+- [Download Qwen3VL-4B-Instruct-Q4_K_M.gguf](https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct-GGUF/resolve/main/Qwen3VL-4B-Instruct-Q4_K_M.gguf)
+- [Official model files and documentation](https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct-GGUF)
+
+The GGUF model card provides separate `mmproj` files for image/vision input. This H3 text-conditioning path extracts text hidden states, so the standalone integration currently points to the language-model GGUF; do not download the vision projector unless we later add image conditioning through Qwen.
+
+The Qwen file must be compatible with the project's custom `llama-cpp-python` build exposing `llama_get_layer_output`. We still need to verify that exact Qwen3-VL GGUF against the local custom build before the first generation.
 
 ## Setup
 
-Use the Python environment that already has a compatible CUDA-enabled PyTorch build and the modified `llama-cpp-python` package. Install the remaining dependencies without letting pip replace PyTorch:
+Use the existing Python environment with CUDA-enabled PyTorch and your custom `llama-cpp-python` build. Install the remaining dependencies without replacing PyTorch:
 
 ```powershell
 python -m pip install -r requirements.txt
 ```
 
-Set the two text-conditioning paths, for example:
+Place the five model files at the exact paths above, then run:
 
 ```powershell
-$env:H3_QWEN_PATH = "C:\path\to\your-qwen-gguf.gguf"
-$env:H3_CLIP_PROJECTION_PATH = "C:\path\to\your-clipproj.safetensors"
+python -m scripts.preflight
 python app.py
 ```
 
-Run the compact checkpoint/toolchain preflight first, then start the UI:\n\n```powershell\npython -m scripts.preflight\npython app.py\n```\n\nOpen http://127.0.0.1:7860. FFmpeg must be installed and available on `PATH`.
-
-Optional settings:
-
-- `H3_OUTPUT_DIR` — output directory (default: `output/`)
-- `H3_QWEN_GPU_LAYERS` — llama.cpp GPU layer count (default: `-1`, matching the reference path)
-- `H3_HOST` / `H3_PORT` — local web server binding
-- `H3_DEBUG` — enable Flask debug mode (default off)
+Open http://127.0.0.1:7860. FFmpeg must be installed and available on `PATH`.
 
 ## Known reference configuration
 
