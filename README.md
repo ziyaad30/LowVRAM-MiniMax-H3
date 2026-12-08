@@ -36,7 +36,7 @@ The application uses fixed paths in `management/settings.py`, matching the local
 
 Model weights are not included in this repository. The paths are defined directly in `management/settings.py`; no environment variables are required. Change those constants there only if your model folder is somewhere else.
 
-The configured `minimax_h3_lightvae_lite_vae_int8_convrot.safetensors` is the video decoder only. For I2V, the original `minimax_h3_video_vae_fp16.safetensors` supplies the image encoder; the standalone loader loads only its encoder, closes it before sampling, and retains the LightVAE INT8 ConvRot checkpoint for final video decoding. This matches the ComfyUI arrangement where the original encoder is retained while the LightVAE decoder is selected. INT8 ConvRot weights and row scales remain quantized; each decoder block is moved to CUDA for its forward pass and returned to CPU immediately afterwards. The pointwise post-quant convolution remains separate rather than being folded into a quantized projection. Run `python -m scripts.vae_smoke_test` to test the decoder without generating a full video.
+The configured `minimax_h3_lightvae_lite_vae_int8_convrot.safetensors` is currently the shared video-VAE checkpoint for both first-frame image encoding and generated-video decoding. `H3ImageConditionEncoder` loads its encoder and quantization convolution; `H3VideoDecoder` uses its decoder. The encoder is released from GPU before sampling. INT8 ConvRot weights and row scales remain quantized; each decoder block is moved to CUDA for its forward pass and returned to CPU immediately afterwards. The pointwise post-quant convolution remains separate rather than being folded into a quantized projection. Run `python -m scripts.vae_smoke_test` to test the decoder without generating a full video.
 
 ### Qwen download
 
@@ -48,6 +48,36 @@ Use the official Qwen GGUF repository. For this 4 GB GPU setup, start with **Q4_
 The GGUF model card provides separate `mmproj` files for image/vision input. This H3 text-conditioning path extracts text hidden states, so the standalone integration currently points to the language-model GGUF; do not download the vision projector unless we later add image conditioning through Qwen.
 
 The Qwen GGUF belongs in `models\text_encoders`, matching the existing H3 ComfyUI loader. The Qwen file must be compatible with the project custom `llama-cpp-python` build exposing `llama_get_layer_output`. We still need to verify that exact Qwen3-VL GGUF against the local custom build before the first generation.
+
+
+## VAE diagnostic reference: `debug_app.py`
+
+`debug_app.py` is the known-good isolated reference for the H3 video-VAE image round-trip. Keep it independent: do not import it into the production app, do not modify it as part of FL2VA conditioning work, and do not treat a round-trip pass as proof that first-frame conditioning is correct inside the transformer.
+
+### Checkpoint and model construction
+
+- The checkpoint is exactly `SETTINGS.video_vae_path` (currently `minimax_h3_lightvae_lite_vae_int8_convrot.safetensors`).
+- It loads the combined checkpoint on CPU with `include_prefixes=("encoder.", "quant_conv.", "decoder.", "post_quant_conv.")`.
+- The loader detects the pruned LightVAE encoder block structure from checkpoint keys before assigning tensors.
+- It constructs `StandaloneComfyVAE(model)` and runs the same default-node sequence as ComfyUI: `VAEEncode().encode(vae, pixels)[0]`, followed by `VAEDecode().decode(vae, {"samples": latent})[0]`.
+- The encoder and quantization convolution are staged on CUDA for encoding, then returned to CPU and CUDA cache is cleared before decoding. Decoder components are staged block-by-block.
+
+### Input preprocessing
+
+- Accepts one uploaded PNG, JPEG, or WEBP image.
+- Resizes with `scalerack.magic_kernel_sharp(..., version=2021)` using resize-to-cover, then center-crops to the requested dimensions.
+- Converts the resulting RGB image to a NumPy uint8 array, then to a float32 tensor shaped `[1,H,W,3]` with values in `[0,1]`. The Comfy-compatible VAE adapter performs its own expected normalization and latent normalization.
+- Width and height are constrained to 64–1024 and multiples of 16.
+
+### Full-grid decode — important constraint
+
+The diagnostic replaces the decoder's forward method with `_debug_full_grid_decoder_forward` and replaces `_decode_pixels` with `_debug_full_grid_decode_pixels`. This is a complete spatial-grid decode, not tiled or chunked image decoding. It stages the input projection, positional embedding, each transformer block, output norm, and output projection on CUDA as needed, moving staged modules back to CPU afterwards. Preserve this full-grid behavior; do not introduce spatial tiling or internal spatial chunks to solve memory or image-quality issues.
+
+### What a passing test proves
+
+A pass proves that this checkpoint and the diagnostic's preprocessing can encode one image through the Comfy-compatible VAE encode node and decode that latent through the full-grid VAE decoder. The report records the latent shape, decoded shape, input size, output path, and CUDA allocated/reserved memory.
+
+It does **not** prove that the FL2VA transformer receives the latent in the exact expected keyframe layout, patch order, positional segment, visual-conditioning noise/timestep, or packed context position. Those are separate generation-time checks and belong in `debug_flv_app.py`. Do not change `debug_app.py` to add those checks.
 
 ## Setup
 
