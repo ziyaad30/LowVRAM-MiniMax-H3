@@ -308,7 +308,7 @@ def run_test():
                 x = x.to(dtype=torch.float16)
                 # Same one-frame encoder operation, calling encoder + quant_conv
                 # directly so the spatial tiling helper cannot execute.
-                moments = model._encode_moments(x).float()[:, :, -1:]
+                moments = model._tiled_moments(x).float()[:, :, -1:]
                 mean = moments[:, :model.z_dim]
                 latent = ((mean - model.latents_mean.to(mean)) / model.latents_std.to(mean))
                 latent = latent.detach().to("cpu", dtype=torch.float32).contiguous()
@@ -332,11 +332,15 @@ def run_test():
             # NO SPATIAL TILING: run the decoder once over the complete latent
             # grid. The still-image latent is repeated only along time to provide
             # the decoder's required temporal context.
-            raw = model._decode_pixels(clip)
-            # Discard temporal warm-up frames, keeping the real still frame.
-            frame_raw = raw[:, :, plan.pre_padding:plan.pre_padding + 1]
+            # Match ComfyUI's MiniMaxH3VideoVAE wrapper: its ordinary
+            # VAE Decode node calls the VAE's internal tiled decoder. There is
+            # no separate tiling node in the workflow; this is the VAE's own
+            # default decode path, with global RoPE offsets and overlap blending.
+            frame_raw = model._tiled_decode(
+                clip, frames=slice(plan.pre_padding, plan.pre_padding + 1)
+            )
             decoded = model._finalize(frame_raw).float()
-            del z, clip, raw, frame_raw
+            del z, clip, frame_raw
             decoded = ((decoded + 1.0) * 0.5).clamp_(0.0, 1.0)
         torch.cuda.synchronize()
         frame = decoded[0, :, 0].detach().cpu()
