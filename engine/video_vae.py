@@ -3,8 +3,10 @@ from __future__ import annotations
 import gc
 import types
 from pathlib import Path
+import numpy as np
+from PIL import Image
 import torch
-from .h3_native.vae import load_h3_video_vae, token_ids, unpatch_rows
+from .h3_native.vae import load_h3_video_vae, token_ids, unpatch_rows, LATENTS_MEAN, LATENTS_STD
 from .memory import cuda_memory_snapshot, host_memory_snapshot
 
 DTYPE = torch.float16
@@ -124,3 +126,59 @@ class H3VideoDecoder:
         self.model = None
         gc.collect()
         if torch.cuda.is_available(): torch.cuda.empty_cache()
+
+
+class H3ImageConditionEncoder:
+    """Load only the H3 video-VAE encoder and encode one reference image."""
+    def __init__(self, checkpoint: str | Path):
+        if not torch.cuda.is_available():
+            raise RuntimeError("H3 image conditioning requires CUDA.")
+        self.checkpoint = Path(checkpoint).expanduser().resolve()
+        print(f"[H3 I2V] Loading video-VAE encoder: {self.checkpoint}", flush=True)
+        self.model = load_h3_video_vae(
+            str(self.checkpoint), device="cpu", dtype=DTYPE,
+            skip_prefixes=("decoder.",), include_prefixes=("encoder.",),
+        )
+        self._closed = False
+
+    @torch.inference_mode()
+    def encode(self, image_path: str | Path, width: int, height: int) -> torch.Tensor:
+        if self._closed:
+            raise RuntimeError("H3 image encoder is closed.")
+        image_path = Path(image_path)
+        with Image.open(image_path) as source:
+            image = source.convert("RGB").resize((int(width), int(height)), Image.Resampling.LANCZOS)
+            array = np.asarray(image, dtype=np.uint8).copy()
+        pixels = torch.from_numpy(array).permute(2, 0, 1).contiguous()
+        x = pixels.unsqueeze(0).unsqueeze(2).to(device="cuda:0", dtype=DTYPE)
+        del pixels, array, image
+        self.model.encoder.to(device="cuda:0")
+        try:
+            x = ((x.float() / 255.0 - self.model.pixel_mean.to(device=x.device)) /
+                 self.model.pixel_std.to(device=x.device)).to(dtype=DTYPE)
+            moments = self.model._tiled_moments(x).float()
+            mean = moments[:, :24]
+            latent = (mean - torch.tensor(LATENTS_MEAN, device=mean.device).view(1, 24, 1, 1, 1)) / \
+                     torch.tensor(LATENTS_STD, device=mean.device).view(1, 24, 1, 1, 1)
+            latent = latent.detach().to(device="cpu", dtype=torch.float32).contiguous()
+        finally:
+            self.model.encoder.to(device="cpu")
+            del x
+            gc.collect()
+            torch.cuda.empty_cache()
+        expected = (1, 24, 1, height // 16, width // 16)
+        if tuple(latent.shape) != expected:
+            raise RuntimeError(f"I2V image latent shape {tuple(latent.shape)}; expected {expected}.")
+        if not bool(torch.isfinite(latent).all().item()):
+            raise RuntimeError("I2V image conditioning produced NaN or Inf.")
+        print(f"[H3 I2V] Reference image encoded: {tuple(latent.shape)}", flush=True)
+        return latent
+
+    def close(self):
+        if self._closed:
+            return
+        self._closed = True
+        self.model = None
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
