@@ -121,8 +121,6 @@ class H3VideoDecoder:
         self.checkpoint = Path(checkpoint).expanduser().resolve()
         if not self.checkpoint.is_file():
             raise FileNotFoundError(f"LightVAE decoder checkpoint not found: {self.checkpoint}")
-        if self.checkpoint.name.lower() != "lightvae-lite-h3-decoder.safetensors":
-            raise ValueError("Unexpected H3 LightVAE decoder checkpoint filename.")
 
         print(f"[H3 LightVAE] Loading decoder: {self.checkpoint}", flush=True)
         self.model = Decoder(checkpoint=self.checkpoint)
