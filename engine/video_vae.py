@@ -4,7 +4,7 @@ import gc
 import types
 from pathlib import Path
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 import torch
 from .h3_native.vae import load_h3_video_vae, token_ids, unpatch_rows, LATENTS_MEAN, LATENTS_STD
 from .memory import cuda_memory_snapshot, host_memory_snapshot
@@ -147,7 +147,7 @@ class H3ImageConditionEncoder:
             raise RuntimeError("H3 image encoder is closed.")
         image_path = Path(image_path)
         with Image.open(image_path) as source:
-            image = source.convert("RGB").resize((int(width), int(height)), Image.Resampling.LANCZOS)
+            image = ImageOps.fit(source.convert("RGB"), (int(width), int(height)), method=Image.Resampling.LANCZOS, centering=(0.5, 0.5))
             array = np.asarray(image, dtype=np.uint8).copy()
         pixels = torch.from_numpy(array).permute(2, 0, 1).contiguous()
         x = pixels.unsqueeze(0).unsqueeze(2).to(device="cuda:0", dtype=DTYPE)
