@@ -15,7 +15,6 @@ from safetensors import safe_open
 
 from management.settings import SETTINGS
 from engine.h3_native.vae import load_h3_video_vae
-from engine.h3_native.loader import load_module_from_safetensors
 from engine.video_vae import _streaming_decoder_forward, _streaming_decode_pixels
 
 ROOT = Path(__file__).resolve().parent
@@ -29,23 +28,47 @@ _model = None
 def checkpoint_report():
     if not CHECKPOINT.is_file():
         return {"path": str(CHECKPOINT), "exists": False}
+
     with safe_open(str(CHECKPOINT), framework="pt", device="cpu") as f:
         keys = set(f.keys())
-    enc = [k for k in keys if k.startswith("encoder.")]
-    dec = [k for k in keys if k.startswith("decoder.")]
+
+    enc = [key for key in keys if key.startswith("encoder.")]
+    dec = [key for key in keys if key.startswith("decoder.")]
+
+    # Match ComfyUI: conv1.weight marks a retained full ResnetBlock3D.
+    # A block without it is intentionally constructed as ResnetShortcut3D.
+    kept_blocks = sorted(
+        (int(parts[2]), int(parts[4]))
+        for key in enc
+        if key.endswith(".conv1.weight")
+        for parts in [key.split(".")]
+        if len(parts) == 7 and parts[1] == "down" and parts[3] == "block"
+    )
+    expected_blocks = [(level, block) for level in range(6) for block in range(2)]
+    pruned_blocks = [block for block in expected_blocks if block not in kept_blocks]
+
     required = [
         "encoder.conv_in.weight",
-        "encoder.down.0.block.1.norm1.weight",
-        "encoder.down.0.block.1.conv1.weight",
+        "encoder.conv_out.weight",
+        "encoder.norm_out.weight",
         "decoder.x_embedder.weight",
         "decoder.transformer_blocks.0.attn.to_qkv.weight",
         "decoder.proj_out.weight",
     ]
+    missing_required = [key for key in required if key not in keys]
+
     return {
-        "path": str(CHECKPOINT), "exists": True, "tensor_count": len(keys),
-        "encoder_tensor_count": len(enc), "decoder_tensor_count": len(dec),
-        "required_keys": {k: k in keys for k in required},
-        "encoder_key_examples": sorted(enc)[:12],
+        "path": str(CHECKPOINT),
+        "exists": True,
+        "tensor_count": len(keys),
+        "encoder_tensor_count": len(enc),
+        "decoder_tensor_count": len(dec),
+        "required_base_keys": {key: key in keys for key in required},
+        "missing_required_base_keys": missing_required,
+        "encoder_kept_full_blocks": kept_blocks,
+        "encoder_pruned_to_shortcut_blocks": pruned_blocks,
+        "encoder_key_examples": sorted(enc)[:16],
+        "comfyui_architecture_match": not missing_required,
     }
 
 
@@ -57,18 +80,11 @@ def get_model():
         if not CHECKPOINT.is_file():
             raise FileNotFoundError(f"VAE checkpoint not found: {CHECKPOINT}")
         print(f"[DEBUG VAE] Loading BOTH encoder and decoder from: {CHECKPOINT}", flush=True)
-        # One checkpoint, one VAE object. Explicitly load encoder weights as well
-        # as the decoder weights from this exact same safetensors file.
-        # Load the decoder with the native codec loader, then materialize the
-        # encoder independently from the SAME checkpoint. This avoids the
-        # include_prefixes validation path that left encoder tensors on meta.
+        # Use the same whole-checkpoint load path as ComfyUI. The VAE
+        # constructor detects LightVAE Lite's pruned encoder blocks from keys
+        # before the loader validates and assigns the checkpoint tensors.
         model = load_h3_video_vae(
             str(CHECKPOINT), device="cpu", dtype=torch.float16,
-            skip_prefixes=("encoder.",),
-        )
-        load_module_from_safetensors(
-            model, str(CHECKPOINT), "encoder.", model.encoder,
-            dtype=torch.float16, require_convrot=False,
         )
         model.decoder.forward = types.MethodType(_streaming_decoder_forward, model.decoder)
         model._decode_pixels = types.MethodType(_streaming_decode_pixels, model)
