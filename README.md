@@ -44,7 +44,7 @@ Use the official Qwen GGUF repository. For this 4 GB GPU setup, start with **Q4_
 
 The GGUF model card provides separate `mmproj` files for image/vision input. This H3 text-conditioning path extracts text hidden states, so the standalone integration currently points to the language-model GGUF; do not download the vision projector unless we later add image conditioning through Qwen.
 
-The Qwen file must be compatible with the project's custom `llama-cpp-python` build exposing `llama_get_layer_output`. We still need to verify that exact Qwen3-VL GGUF against the local custom build before the first generation.
+The Qwen GGUF belongs in `models\\text_encoders`, matching the existing H3 ComfyUI loader. The Qwen file must be compatible with the project's custom `llama-cpp-python` build exposing `llama_get_layer_output`. We still need to verify that exact Qwen3-VL GGUF against the local custom build before the first generation.
 
 ## Setup
 
