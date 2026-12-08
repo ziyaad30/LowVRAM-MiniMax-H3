@@ -126,7 +126,15 @@ def run_test():
         model.encoder.to("cuda")
         try:
             with torch.inference_mode():
-                latent = model.encode_pixels_to_latents(pixels).detach().to("cpu", dtype=torch.float32)
+                # The decoder defines model.device (CPU by design); explicitly keep
+                # the image and encoder activations on CUDA during this encode test.
+                x = pixels.unsqueeze(2)
+                x = ((x + 1.0) * 0.5 - model.pixel_mean.to(device="cuda", dtype=x.dtype)) / model.pixel_std.to(device="cuda", dtype=x.dtype)
+                moments = model._tiled_moments(x).float()
+                mean = moments[:, :24]
+                latent = ((mean - model.latents_mean.to(mean)) / model.latents_std.to(mean))
+                latent = latent.detach().to("cpu", dtype=torch.float32).contiguous()
+                del x, moments, mean
         finally:
             release_encoder(model)
             del pixels
