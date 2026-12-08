@@ -329,19 +329,14 @@ def run_test():
                 ratio_t=model.patch_size_t,
             )
             clip = z.expand(-1, -1, plan.chunk_tokens, -1, -1)
-            # Match ComfyUI's spatial tile canvas. Each tile must receive its
-            # global RoPE offset and be blended with its neighbours; decoding the
-            # whole image in one ViT pass resets the learned spatial scale and
-            # produces the square/patch grid seen in the diagnostic.
-            raw = model._tiled_decode(
-                clip, frames=slice(plan.pre_padding, plan.pre_padding + 1)
-            )
-            # Match ComfyUI's stock still-image path: repeat to a complete
-            # temporal block and retain the first real frame after pre-padding.
-            # _tiled_decode already applies the requested frame slice per tile.
-            # Slicing by pre_padding again would produce an empty temporal axis.
-            decoded = model._finalize(raw).float()
-            del z, clip, raw
+            # NO SPATIAL TILING: run the decoder once over the complete latent
+            # grid. The still-image latent is repeated only along time to provide
+            # the decoder's required temporal context.
+            raw = model._decode_pixels(clip)
+            # Discard temporal warm-up frames, keeping the real still frame.
+            frame_raw = raw[:, :, plan.pre_padding:plan.pre_padding + 1]
+            decoded = model._finalize(frame_raw).float()
+            del z, clip, raw, frame_raw
             decoded = ((decoded + 1.0) * 0.5).clamp_(0.0, 1.0)
         torch.cuda.synchronize()
         frame = decoded[0, :, 0].detach().cpu()
