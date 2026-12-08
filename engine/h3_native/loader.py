@@ -142,7 +142,7 @@ def load_codec(vae_path, device, *, what, construct: Callable, dtype=None,
 
     if scales:
         raise RuntimeError(f"orphan INT8 scales: {list(scales)[:4]}")
-    if not convrot_count:
+    if not convrot_count and not skip_prefixes:
         raise RuntimeError("No ConvRot profiles were found in the INT8 VAE.")
 
     from .vae import (LATENTS_MEAN, LATENTS_STD, PIXEL_MEAN, PIXEL_STD,
@@ -187,6 +187,7 @@ def load_module_from_safetensors(model, checkpoint_path, source_prefix, module, 
     expected = set(module.state_dict().keys())
     scales = {}
     markers = {}
+    convrot_count = 0
 
     with safe_open(str(checkpoint_path), framework="pt", device="cpu") as handle:
         available = set(handle.keys())
@@ -224,6 +225,7 @@ def load_module_from_safetensors(model, checkpoint_path, source_prefix, module, 
                     convrot_groupsize=int(profile.get("convrot_groupsize", 256)))
                 target.load_quantized(QuantizedTensor(tensor, "TensorWiseINT8Layout", params))
                 loaded.add(local_name)
+                convrot_count += 1
                 del tensor
                 continue
 
@@ -240,5 +242,7 @@ def load_module_from_safetensors(model, checkpoint_path, source_prefix, module, 
         raise RuntimeError(f"Incomplete module {source_prefix}; missing {missing[:8]}")
     if scales:
         raise RuntimeError(f"Orphan quantization scales in {source_prefix}: {list(scales)[:4]}")
+    if not convrot_count:
+        raise RuntimeError(f"No ConvRot weights found in {source_prefix}")
     module.eval().requires_grad_(False)
     return module
