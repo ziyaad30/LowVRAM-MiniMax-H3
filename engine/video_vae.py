@@ -5,7 +5,6 @@ import os
 import types
 from pathlib import Path
 import torch
-from safetensors import safe_open
 from .h3_native.vae import load_h3_video_vae, token_ids, unpatch_rows
 from .h3_native.loader import load_module_from_safetensors
 from .memory import cuda_memory_snapshot, host_memory_snapshot
