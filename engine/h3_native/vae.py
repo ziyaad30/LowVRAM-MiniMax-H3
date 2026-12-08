@@ -258,11 +258,20 @@ class EncoderFCN3D(nn.Module):
 # --------------------------------------------------------------------------- decoder
 
 
-def token_ids(dims: Tuple[int, ...], device, dtype) -> torch.Tensor:
-    """Cell centres of a latent grid, each axis normalized to ``[-1, 1]``: ``(t, h, w)``
-    for a clip, ``(h, w)`` for a frame.
+def token_ids(dims: Tuple[int, ...], device, dtype, full_dims=None, offset=None) -> torch.Tensor:
+    """Cell-centre RoPE IDs, optionally positioned inside the full latent grid.
+
+    Tiled decode must retain the full-frame coordinate system: restarting every tile at
+    [-1, 1] makes the decoder generate independently-positioned square regions.
     """
-    axes = [(torch.arange(0.5, dim, dtype=dtype, device=device) / dim) * 2.0 - 1.0 for dim in dims]
+    full_dims = dims if full_dims is None else full_dims
+    offset = (0,) * len(dims) if offset is None else offset
+    if len(dims) != len(full_dims) or len(dims) != len(offset):
+        raise ValueError("RoPE dims, full_dims and offset must have the same rank.")
+    axes = [
+        ((torch.arange(0.5, dim, dtype=dtype, device=device) + start) / full) * 2.0 - 1.0
+        for dim, full, start in zip(dims, full_dims, offset)
+    ]
     return torch.stack(torch.meshgrid(*axes, indexing="ij"), dim=-1).flatten(0, len(dims) - 1)
 
 
@@ -411,8 +420,11 @@ class ViTDecoder(nn.Module):
         self.norm_out = nn.LayerNorm(dim, eps=eps)
         self.proj_out = QuantizedLinear(dim, out_channels * patch_size_t * patch_size * patch_size)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """``[B, z, h, w]`` or ``[B, z, t, h, w]`` latent -> pixels of the same rank."""
+    def forward(self, x: torch.Tensor, full_dims=None, offset=None) -> torch.Tensor:
+        """``[B, z, h, w]`` or ``[B, z, t, h, w]`` latent -> pixels of the same rank.
+
+        full_dims/offset preserve full-image rotary coordinates when decoding a spatial tile.
+        """
         still = x.ndim == 4
         if still:
             x = x.unsqueeze(2)
@@ -425,7 +437,11 @@ class ViTDecoder(nn.Module):
         h = torch.cat([h, registers, torch.zeros_like(h[:, 0:1, :])], dim=1)
 
         axes = self.pos_embed.axes
-        ids = token_ids((frames, height, width)[-axes:], x.device, torch.float32)
+        dims = (frames, height, width)[-axes:]
+        rope_full_dims = None if full_dims is None else tuple(full_dims[-axes:])
+        rope_offset = None if offset is None else tuple(offset[-axes:])
+        ids = token_ids(dims, x.device, torch.float32,
+                        full_dims=rope_full_dims, offset=rope_offset)
         suffix = torch.zeros(1 + self.num_register_tokens, axes, device=ids.device, dtype=ids.dtype)
         rope = self.pos_embed(torch.cat([ids, suffix], dim=0))
         # Rows per call is the tile grid's, so it varies within a decode and across
@@ -749,14 +765,12 @@ def tiled_moments(x: torch.Tensor, encode: Callable[[torch.Tensor], torch.Tensor
     return torch.cat(out_rows, dim=-2)
 
 
-def tiled_canvas(z: torch.Tensor, decode: Callable[[torch.Tensor], torch.Tensor],
+def tiled_canvas(z: torch.Tensor, decode: Callable[[torch.Tensor, Tuple[int, ...]], torch.Tensor],
                  cell_px: int, tile_size: int, blend: int) -> torch.Tensor:
-    """Decode ``z``'s spatial extent as overlapping tiles, cross-fading the seams.
+    """Decode overlapping spatial tiles with their true offsets in the full latent grid.
 
-    ``decode(tile)`` answers one tile's pixels, ``cell_px`` of them to a latent cell. Each
-    tile is a grid of its own, which keeps its rope span inside the range the decoder was
-    trained on, and a tile blends only against the row above it and the tile to its left — so
-    one row of tiles is alive at a time.
+    Each tile receives its global (t, y, x) latent offset for RoPE. Blending still happens
+    in pixel space, one row of tiles at a time.
     """
     height, width = z.shape[-2] * cell_px, z.shape[-1] * cell_px
     y_at, y_len, y_blend = split_tiles(height, tile_size, blend, cell_px)
@@ -772,7 +786,9 @@ def tiled_canvas(z: torch.Tensor, decode: Callable[[torch.Tensor], torch.Tensor]
         out_x = 0
         tile_height = 0
         for j, x in enumerate(x_at):
-            tile = decode(row[..., x // cell_px:x // cell_px + x_len[j] // cell_px])
+            tile_z = row[..., x // cell_px:x // cell_px + x_len[j] // cell_px]
+            tile_offset = (0, y // cell_px, x // cell_px)
+            tile = decode(tile_z, tile_offset)
             if i > 0:
                 tile = blend_tiles(strip[..., :, x:x + x_len[j]], tile, y_blend[i - 1], dim=-2)
             if j > 0:
@@ -966,16 +982,22 @@ class AutoencoderKLH3Video(nn.Module):
         return tiled_moments(x, self._encode_moments, self.patch_size,
                              self.tile_size, self.tile_blend)
 
-    def _decode_pixels(self, z: torch.Tensor) -> torch.Tensor:
-        """Un-normalized latent -> raw decoder pixels of the whole clip."""
-        return self.decoder(self.post_quant_conv(z))
+    def _decode_pixels(self, z: torch.Tensor, full_dims=None, offset=None) -> torch.Tensor:
+        """Un-normalized latent -> raw decoder pixels; optional global RoPE for spatial tiles."""
+        return self.decoder(self.post_quant_conv(z), full_dims=full_dims, offset=offset)
 
     def _tiled_decode(self, z: torch.Tensor, frames: slice = slice(None)) -> torch.Tensor:
         """One clip's latent -> pixels, tiled spatially, keeping only ``frames`` — dropped
         per tile rather than per clip, since a tile's pixels are the largest thing held.
         """
-        return tiled_canvas(z, lambda tile: self._decode_pixels(tile)[:, :, frames],
-                            self.patch_size, self.tile_size, self.tile_blend)
+        full_dims = tuple(z.shape[-3:])
+        return tiled_canvas(
+            z,
+            lambda tile, offset: self._decode_pixels(
+                tile, full_dims=full_dims, offset=offset
+            )[:, :, frames],
+            self.patch_size, self.tile_size, self.tile_blend,
+        )
 
     def decode_to_pixel_frames(self, latents: torch.Tensor) -> Iterator[torch.Tensor]:
         """Canonical latent -> clamped frames, handed out as they are decoded."""
