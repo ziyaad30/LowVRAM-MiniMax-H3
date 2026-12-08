@@ -227,8 +227,8 @@ def run_test():
                 x = pixels.to(device="cuda", dtype=torch.float32).div_(127.5).sub_(1.0)
                 x = ((x + 1.0) * 0.5 - model.pixel_mean.to(x)) / model.pixel_std.to(x)
                 x = x.to(dtype=torch.float16)
-                moments = model._encode_moments(x).float()
-                moments = moments[:, :, -1:, :, :]  # ComfyUI encode(): one-image temporal trim
+                moments = model._tiled_moments(x).float()
+                moments = moments[:, :, -1:, :, :]  # ComfyUI _adaptive_encode(): one-image temporal trim
                 mean = torch.chunk(moments, 2, dim=1)[0]
                 latent = ((mean - model.latents_mean.to(mean)) / model.latents_std.to(mean))
                 latent = latent.detach().to("cpu", dtype=torch.float32).contiguous()
@@ -239,19 +239,17 @@ def run_test():
         torch.cuda.synchronize()
         print(f"[DEBUG VAE] Encoded latent: {tuple(latent.shape)}; starting decode", flush=True)
 
-        # ComfyUI decode() does not decode a lone causal latent cold. It repeats
-        # it to one complete clip, then keeps the first non-padding pixel frame.
-        ratio_t = model.patch_size_t
-        frame_pre_padding = (-model.clip_length) % ratio_t
-        tokens_chunk_size = (model.clip_length + ratio_t - 1) // ratio_t
+        # Match the known-good MiniMax-H3 single-latent workaround: duplicate
+        # the lone latent to a 2-token clip, decode through ComfyUI-style spatial
+        # tiling, and retain pixel frame 0. A cold T=1 decode or expanding to the
+        # generic 5-token clip produces severe patch-grid artifacts.
         z = latent.to(device="cuda", dtype=torch.float16)
         z = z * model.latents_std.to(z) + model.latents_mean.to(z)
-        z = z.expand(-1, -1, tokens_chunk_size, -1, -1).contiguous()
+        z = z.repeat(1, 1, 2, 1, 1)
         with torch.inference_mode():
-            raw = model._decode_pixels(z)
-            decoded = raw[:, :, frame_pre_padding:frame_pre_padding + 1]
-            decoded = (decoded.float() * model.pixel_std.to(device=decoded.device) +
-                       model.pixel_mean.to(device=decoded.device)).clamp_(0.0, 1.0)
+            decoded = model._tiled_decode(z, frames=slice(0, 1))
+            decoded = model._finalize(decoded).float()
+            decoded = ((decoded + 1.0) * 0.5).clamp_(0.0, 1.0)
         torch.cuda.synchronize()
         frame = decoded[0, :, 0].detach().cpu()
         rgb = (frame.permute(1, 2, 0).numpy() * 255.0).round().clip(0, 255).astype(np.uint8)
