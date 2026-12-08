@@ -85,6 +85,7 @@ def get_model():
         # before the loader validates and assigns the checkpoint tensors.
         model = load_h3_video_vae(
             str(CHECKPOINT), device="cpu", dtype=torch.float16,
+            include_prefixes=("encoder.",),
         )
         model.decoder.forward = types.MethodType(_streaming_decoder_forward, model.decoder)
         model._decode_pixels = types.MethodType(_streaming_decode_pixels, model)
