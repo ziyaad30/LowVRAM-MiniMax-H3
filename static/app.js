@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id);
-let runtimeReady=false,previousState="idle",lastProgress=-1,eta=0;
+let runtimeReady=false,previousState="idle",lastProgress=-1,lastLoggedBlock=-1,eta=0;
 function time(s){s=Math.max(0,Math.floor(s||0));return [Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(v=>String(v).padStart(2,"0")).join(":");}
 function log(message,kind){const e=document.createElement("div");e.className="log-entry "+(kind||"");e.textContent=new Date().toLocaleTimeString()+" · "+message;$("activity-log").prepend(e);while($("activity-log").children.length>40)$("activity-log").lastElementChild.remove();}
 function progress(p,label){p=Math.max(0,Math.min(100,Number(p)||0));$("progress-bar").style.width=p+"%";$("progress-value").textContent=Math.round(p)+"%";if(label)$("progress-label").textContent=label;}
@@ -9,7 +9,7 @@ function renderJob(j){const state=j.state||"idle",total=j.total||0,done=j.progre
  progress(total?done/total*100:state==="completed"?100:0,total?"Transformer blocks · "+done+" / "+total:busy?"Preparing model and prompt conditioning":"Waiting for a generation");
  $("generate").disabled=busy||!runtimeReady;$("generate").textContent=state==="cancelling"?"Stopping…":busy?"Generating…":runtimeReady?"Generate video + audio":"Complete system setup first";$("cancel").disabled=!busy;
  if(state!==previousState){log("Job "+state,state==="error"?"error":state==="completed"?"success":"");previousState=state;}
- if(total&&done>0){if(done!==lastProgress){eta=Math.max(0,(total-done)*(elapsed/done));lastProgress=done;}$("metric-eta").textContent=done>=total?"Finalizing…":time(eta);}else $("metric-eta").textContent=busy?"Preparing…":"—";
+ if(total&&done>0){if(done!==lastProgress){eta=Math.max(0,(total-done)*(elapsed/done));lastProgress=done;}if(done!==lastLoggedBlock&&(done===1||done===total||done%5===0)){log("Transformer block "+done+" / "+total);lastLoggedBlock=done;}$("metric-eta").textContent=done>=total?"Finalizing…":time(eta);}else $("metric-eta").textContent=busy?"Preparing…":"—";
  if(state==="error")log(j.error||"Generation failed","error");
  if(state==="completed"&&j.result){progress(100,"Generation complete");$("metric-eta").textContent="Complete";const x=j.result;if(x.video_url){$("result-video").src=x.video_url;$("result-video").hidden=false;$("video-empty").hidden=true;$("video-link").href=x.video_url;}if(x.audio_url){$("result-audio").src=x.audio_url;$("result-audio").hidden=false;$("audio-link").href=x.audio_url;}$("result-links").hidden=false;}
 }
