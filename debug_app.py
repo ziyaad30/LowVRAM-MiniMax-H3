@@ -4,6 +4,7 @@ from __future__ import annotations
 import gc
 import html
 import threading
+import types
 from pathlib import Path
 
 import numpy as np
@@ -15,6 +16,7 @@ from safetensors import safe_open
 
 from management.settings import SETTINGS
 from engine.h3_native.vae import load_h3_video_vae, token_ids, unpatch_rows
+from engine.h3_native.dynamo import mark_token_axis
 from engine.h3_native.comfy_nodes import StandaloneComfyVAE, VAEEncode, VAEDecode
 
 def _debug_full_grid_decoder_forward(self, x, full_dims=None, offset=None):
@@ -160,6 +162,8 @@ def get_model():
             str(CHECKPOINT), device="cpu", dtype=torch.float16,
             include_prefixes=("encoder.", "quant_conv.", "decoder.", "post_quant_conv."),
         )
+        model.decoder.forward = types.MethodType(_debug_full_grid_decoder_forward, model.decoder)
+        model._decode_pixels = types.MethodType(_debug_full_grid_decode_pixels, model)
         _model = model
         print("[DEBUG VAE] Combined encoder + decoder loaded.", flush=True)
     return _model
