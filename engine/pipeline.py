@@ -101,6 +101,8 @@ class H3Pipeline:
                 print("[H3 I2V] First-frame conditioning is ready.", flush=True)
             finally:
                 image_encoder.close()
+        if self._cancel_event.is_set():
+            raise GenerationCancelled("Generation cancelled after I2V image encoding.")
         model = self._get_model()
         def report_progress(completed: int, total: int) -> None:
             if self._cancel_event.is_set():
