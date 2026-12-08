@@ -37,6 +37,32 @@ def create_app() -> Flask:
             model_path=str(SETTINGS.model_path),
         )
 
+
+    @app.get("/api/system")
+    def api_system():
+        try:
+            import psutil
+            vm = psutil.virtual_memory()
+            rss = psutil.Process().memory_info().rss
+            mib, gib = 1024 * 1024, 1024 * 1024 * 1024
+            gpu = {"available": False}
+            try:
+                import torch
+                if torch.cuda.is_available():
+                    free, total = torch.cuda.mem_get_info(0)
+                    gpu = {"available": True, "used_gb": round((total-free)/gib, 2),
+                           "total_gb": round(total/gib, 2)}
+            except Exception:
+                pass
+            return jsonify({
+                "gpu": gpu,
+                "ram": {"used_gb": round(vm.used/gib, 2), "total_gb": round(vm.total/gib, 2)},
+                "process": {"rss_gb": round(rss/gib, 2), "rss_mib": round(rss/mib)},
+                "cpu_percent": round(psutil.cpu_percent(interval=None), 1),
+            })
+        except Exception as exc:
+            return jsonify({"error": type(exc).__name__ + ": " + str(exc)}), 500
+
     @app.get("/api/status")
     def api_status():
         status = collect_device_status(
