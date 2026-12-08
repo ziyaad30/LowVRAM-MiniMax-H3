@@ -3,6 +3,7 @@ let runtimeReady=false;
 function fileLabel(item){
   if(!item||!item.configured)return "Not configured";
   if(!item.exists)return "Not found";
+  if(item.compatible===false&&item.reason)return "Found · loader port pending";
   return "Found · "+(item.size_bytes/1073741824).toFixed(2)+" GiB";
 }
 function formatTime(seconds){
