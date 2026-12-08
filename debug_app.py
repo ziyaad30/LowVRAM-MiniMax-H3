@@ -239,15 +239,17 @@ def run_test():
         torch.cuda.synchronize()
         print(f"[DEBUG VAE] Encoded latent: {tuple(latent.shape)}; starting decode", flush=True)
 
-        # Match the known-good MiniMax-H3 single-latent workaround: duplicate
-        # the lone latent to a 2-token clip, decode through ComfyUI-style spatial
-        # tiling, and retain pixel frame 0. A cold T=1 decode or expanding to the
-        # generic 5-token clip produces severe patch-grid artifacts.
+        # Match ComfyUI MiniMaxH3VideoVAE.decode() exactly for a still latent:
+        # repeat to tokens_chunk_size, then keep the first non-padding frame.
+        # clip_length=17 and temporal compression=4 => 5 tokens, frame index 3.
         z = latent.to(device="cuda", dtype=torch.float16)
         z = z * model.latents_std.to(z) + model.latents_mean.to(z)
-        z = z.repeat(1, 1, 2, 1, 1)
+        tokens_chunk_size = (model.clip_length + model.patch_size_t - 1) // model.patch_size_t
+        frame_pre_padding = (-model.clip_length) % model.patch_size_t
+        z = z.repeat(1, 1, tokens_chunk_size, 1, 1)
+        keep_frame = slice(frame_pre_padding, frame_pre_padding + 1)
         with torch.inference_mode():
-            decoded = model._tiled_decode(z, frames=slice(0, 1))
+            decoded = model._tiled_decode(z, frames=keep_frame)
             decoded = model._finalize(decoded).float()
             decoded = ((decoded + 1.0) * 0.5).clamp_(0.0, 1.0)
         torch.cuda.synchronize()
