@@ -24,7 +24,7 @@ class StandaloneComfyVAE:
         # normalize pixels, run the encoder once, take posterior mean, normalize latents.
         device = torch.device("cuda:0") if torch.cuda.is_available() else self.model.device
         pixels = pixels.to(device=device, dtype=self.model.compute_dtype)
-        pixels = self.model._normalize_pixels(pixels)
+        pixels = ((pixels + 1.0) * 0.5 - self.model.pixel_mean.to(pixels)) / self.model.pixel_std.to(pixels)
         moments = self.model._encode_moments(pixels).float()[:, :, -1:]
         mean = moments.chunk(2, dim=1)[0]
         return (mean - self.model.latents_mean.to(mean)) / self.model.latents_std.to(mean)
