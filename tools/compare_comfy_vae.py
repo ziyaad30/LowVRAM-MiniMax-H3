@@ -95,6 +95,7 @@ def save_comparison(path: Path, images: list[tuple[str, Image.Image]]) -> None:
 def standalone_roundtrip(image: Image.Image, checkpoint: Path):
     sys.path.insert(0, str(PROJECT_ROOT))
     import debug_app
+    from engine.h3_native.vae import TemporalPlan
 
     debug_app.CHECKPOINT = checkpoint
     model = debug_app.get_model()
@@ -121,9 +122,12 @@ def standalone_roundtrip(image: Image.Image, checkpoint: Path):
     with torch.inference_mode():
         z = latent_cpu.to(device=model.device, dtype=model.dtype)
         z = z * model.latents_std.to(z) + model.latents_mean.to(z)
-        clip = z.repeat(1, 1, model.tokens_chunk_size, 1, 1)
+        # TemporalPlan is a codec helper, not an AutoencoderKLH3Video attribute.
+        plan = TemporalPlan.of(1, model.clip_length, model.token_drop,
+                               ratio_t=model.patch_size_t)
+        clip = z.expand(-1, -1, plan.chunk_tokens, -1, -1).contiguous()
         raw = model._decode_pixels(clip)
-        frame = raw[:, :, model.frame_pre_padding:model.frame_pre_padding + 1]
+        frame = raw[:, :, plan.pre_padding:plan.pre_padding + 1]
         decoded = model._finalize(frame).float().add(1).mul(0.5).clamp_(0, 1)
         result = tensor_image(decoded)
         del z, clip, raw, frame, decoded
