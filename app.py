@@ -19,7 +19,6 @@ def _pipeline_factory():
         qwen_path=SETTINGS.qwen_model_path,
         clip_projection_path=SETTINGS.clip_projection_path,
         video_vae_path=SETTINGS.video_vae_path,
-        video_vae_encoder_path=SETTINGS.video_vae_encoder_path,
         audio_vae_path=SETTINGS.audio_vae_path,
         output_dir=SETTINGS.output_dir,
         qwen_gpu_layers=SETTINGS.qwen_gpu_layers,
@@ -74,7 +73,6 @@ def create_app() -> Flask:
             SETTINGS.clip_projection_path,
             SETTINGS.video_vae_path,
             SETTINGS.audio_vae_path,
-            SETTINGS.video_vae_encoder_path,
         )
         torch_ok = bool(status["torch"].get("cuda_available"))
         llama_ok = bool(status["llama_cpp"].get("layer_output_available"))
@@ -132,7 +130,7 @@ def create_app() -> Flask:
             status = collect_device_status(
                 SETTINGS.model_path, SETTINGS.qwen_model_path,
                 SETTINGS.clip_projection_path, SETTINGS.video_vae_path,
-                SETTINGS.audio_vae_path, SETTINGS.video_vae_encoder_path,
+                SETTINGS.audio_vae_path,
             )
             ready = (
                 status["torch"].get("cuda_available")
@@ -147,9 +145,6 @@ def create_app() -> Flask:
                 return jsonify({"error": "Runtime prerequisites are incomplete. Check System status."}), 409
             image_upload = request.files.get("image") if request.mimetype == "multipart/form-data" else None
             if image_upload and image_upload.filename:
-                encoder_status = status.get("video_vae_encoder", {})
-                if not encoder_status.get("compatible"):
-                    raise ValueError(encoder_status.get("reason") or "Original H3 video-VAE encoder checkpoint is missing or incompatible.")
                 payload = image_upload.stream.read(20 * 1024 * 1024 + 1)
                 if len(payload) > 20 * 1024 * 1024:
                     raise ValueError("Reference image must be 20 MB or smaller.")
