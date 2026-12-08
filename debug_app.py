@@ -213,6 +213,17 @@ def run_test():
             array = np.asarray(image, dtype=np.uint8).copy()
 
         model = get_model()
+        # This diagnostic is a single-image round-trip, not a tiled generation
+        # benchmark. Keep the entire reference image in one encoder/decoder tile;
+        # the stock 256px tile grid creates visible seams/mosaic artifacts when
+        # the image is larger than one tile. The decoder still streams transformer
+        # blocks to CUDA, so only the spatial tile size changes here.
+        model.tile_size = max(int(model.tile_size), width, height)
+        print(
+            f"[DEBUG VAE] Single spatial tile: {width}x{height}; "
+            f"tile_size={model.tile_size}; decoder_rope_axes={model.decoder.pos_embed.axes}",
+            flush=True,
+        )
         # Faithful single-image path from ComfyUI MiniMaxH3VideoVAE, without
         # spatial tiling: normalize pixels, call encoder directly, keep final
         # temporal posterior cell, then decode a repeated latent clip and retain
