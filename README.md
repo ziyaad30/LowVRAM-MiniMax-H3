@@ -30,12 +30,13 @@ The application uses fixed paths in `management/settings.py`, matching the local
 | FL2VA transformer (Q3_K) | `models\diffusion_models\minimax_h3_fl2va_pruned-Q3_K.gguf` |
 | Qwen3-VL 4B text encoder | `models\text_encoders\Qwen3VL-4B-Instruct-Q4_K_M.gguf` |
 | H3 ClipProj-v3.1 | `models\clip_projections\mmh3-4b-ClipProj-v3.1.safetensors` |
+| Original H3 video VAE encoder (I2V reference-image encoding) | `models\vae\minimax_h3_video_vae_fp16.safetensors` |
 | LightVAE-Lite INT8 ConvRot video decoder | `models\vae\minimax_h3_lightvae_lite_vae_int8_convrot.safetensors` |
 | H3 FP32 audio decoder | `models\vae\minimax_h3_audio_vae_fp32.safetensors` |
 
 Model weights are not included in this repository. The paths are defined directly in `management/settings.py`; no environment variables are required. Change those constants there only if your model folder is somewhere else.
 
-The configured `minimax_h3_lightvae_lite_vae_int8_convrot.safetensors` is loaded by the standalone H3 ViT decoder port. INT8 ConvRot weights and row scales remain quantized; each decoder block is moved to CUDA for its forward pass and returned to CPU immediately afterwards. The pointwise post-quant convolution remains separate rather than being folded into a quantized projection. Run `python -m scripts.vae_smoke_test` to test the VAE without generating a full video.
+The configured `minimax_h3_lightvae_lite_vae_int8_convrot.safetensors` is the video decoder only. For I2V, the original `minimax_h3_video_vae_fp16.safetensors` supplies the image encoder; the standalone loader loads only its encoder, closes it before sampling, and retains the LightVAE INT8 ConvRot checkpoint for final video decoding. This matches the ComfyUI arrangement where the original encoder is retained while the LightVAE decoder is selected. INT8 ConvRot weights and row scales remain quantized; each decoder block is moved to CUDA for its forward pass and returned to CPU immediately afterwards. The pointwise post-quant convolution remains separate rather than being folded into a quantized projection. Run `python -m scripts.vae_smoke_test` to test the decoder without generating a full video.
 
 ### Qwen download
 
