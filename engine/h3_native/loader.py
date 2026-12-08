@@ -58,7 +58,7 @@ def _marker(tensor):
 
 
 def load_codec(vae_path, device, *, what, construct: Callable, dtype=None,
-               signature=None, key_map=None, state_map=None, skip_prefixes=()):
+               signature=None, key_map=None, state_map=None, skip_prefixes=(), include_prefixes=()):
     path = Path(vae_path)
     header = read_header(path)
     if signature is not None:
@@ -69,9 +69,10 @@ def load_codec(vae_path, device, *, what, construct: Callable, dtype=None,
 
     # Keep only small key/shape metadata. Never build a checkpoint-sized state dict.
     selected = {key for key in header.shapes
-                if (key.startswith("decoder.") or key.startswith("post_quant_conv.")
-                    or key in {"latents_mean", "latents_std"})
-                and not any(key.startswith(prefix) for prefix in skip_prefixes)}
+                if ((key.startswith("decoder.") or key.startswith("post_quant_conv.")
+                     or key in {"latents_mean", "latents_std"}
+                     or any(key.startswith(prefix) for prefix in include_prefixes))
+                    and not any(key.startswith(prefix) for prefix in skip_prefixes)}
     if state_map is not None:
         # The H3 video state mapper is intentionally tensor-local (latent-stat reshape).
         # A whole-dict mapper would defeat streaming and is therefore rejected.
@@ -169,6 +170,11 @@ def load_codec(vae_path, device, *, what, construct: Callable, dtype=None,
                 if parameter.is_meta and not any(
                     ("decoder." + name).startswith(prefix) for prefix in skip_prefixes
                 )]
+    for prefix in include_prefixes:
+        module = model.get_submodule(prefix.rstrip("."))
+        missing_module = [name for name, parameter in module.named_parameters() if parameter.is_meta]
+        if missing_module:
+            unloaded.extend(prefix + name for name in missing_module)
     if unloaded:
         raise RuntimeError(f"{what} left decoder parameters unloaded: {unloaded[:6]}")
     model.eval().requires_grad_(False)
