@@ -15,8 +15,78 @@ import scalerack
 from safetensors import safe_open
 
 from management.settings import SETTINGS
-from engine.h3_native.vae import load_h3_video_vae, TemporalPlan
-from engine.video_vae import _streaming_decoder_forward, _streaming_decode_pixels
+from engine.h3_native.vae import load_h3_video_vae, TemporalPlan, token_ids, unpatch_rows
+from engine.h3_native.dynamo import mark_token_axis
+
+def _debug_full_grid_decoder_forward(self, x):
+    """Canonical H3 decoder forward, staging weights block-by-block for low VRAM.
+
+    This path has no spatial tiling, tile coordinates, tile overlap, or tile blending.
+    """
+    batch, _, frames, height, width = x.shape
+    device = torch.device("cuda:0")
+    x = x.to(device=device, dtype=next(self.x_embedder.parameters()).dtype)
+
+    self.x_embedder.to(device)
+    try:
+        hidden = self.x_embedder(x.flatten(2).transpose(1, 2))
+    finally:
+        self.x_embedder.to("cpu")
+    num_patches = hidden.shape[1]
+
+    registers = self.register_tokens.to(device=device, dtype=hidden.dtype).expand(batch, -1, -1)
+    hidden = torch.cat([hidden, registers, torch.zeros_like(hidden[:, 0:1, :])], dim=1)
+    del registers
+
+    axes = self.pos_embed.axes
+    dims = (frames, height, width)[-axes:]
+    ids = token_ids(dims, device, torch.float32)
+    suffix = torch.zeros(1 + self.num_register_tokens, axes, device=device, dtype=ids.dtype)
+    self.pos_embed.to(device)
+    try:
+        rope = self.pos_embed(torch.cat([ids, suffix], dim=0))
+    finally:
+        self.pos_embed.to("cpu")
+    del ids, suffix
+
+    mark_token_axis(hidden, dim=1)
+    mark_token_axis(*rope, dim=-2)
+
+    total = len(self.transformer_blocks)
+    for index, block in enumerate(self.transformer_blocks):
+        print(f"\\r[H3 VAE] Full-grid decoder block {index + 1}/{total}", end="", flush=True)
+        block.to(device)
+        try:
+            hidden = block(hidden, rope)
+        finally:
+            block.to("cpu")
+    print(flush=True)
+    del rope
+
+    self.norm_out.to(device)
+    try:
+        hidden = self.norm_out(hidden)
+    finally:
+        self.norm_out.to("cpu")
+    self.proj_out.to(device)
+    try:
+        rows = self.proj_out(hidden)[:, :num_patches]
+    finally:
+        self.proj_out.to("cpu")
+    del hidden
+    return unpatch_rows(rows, frames, height, width, self.out_channels,
+                        self.patch_size_t, self.patch_size)
+
+
+def _debug_full_grid_decode_pixels(self, z):
+    device = torch.device("cuda:0")
+    self.post_quant_conv.to(device)
+    try:
+        projected = self.post_quant_conv(z.to(device=device, dtype=self.dtype))
+    finally:
+        self.post_quant_conv.to("cpu")
+    return self.decoder(projected)
+
 
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "debug_vae_output"
@@ -88,8 +158,8 @@ def get_model():
             str(CHECKPOINT), device="cpu", dtype=torch.float16,
             include_prefixes=("encoder.", "quant_conv."),
         )
-        model.decoder.forward = types.MethodType(_streaming_decoder_forward, model.decoder)
-        model._decode_pixels = types.MethodType(_streaming_decode_pixels, model)
+        model.decoder.forward = types.MethodType(_debug_full_grid_decoder_forward, model.decoder)
+        model._decode_pixels = types.MethodType(_debug_full_grid_decode_pixels, model)
         _model = model
         print("[DEBUG VAE] Combined encoder + decoder loaded.", flush=True)
     return _model
