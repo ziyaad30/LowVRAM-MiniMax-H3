@@ -253,7 +253,7 @@ def run_test():
         torch.cuda.synchronize()
         frame = decoded[0, :, 0].detach().cpu()
         rgb = (frame.permute(1, 2, 0).numpy() * 255.0).round().clip(0, 255).astype(np.uint8)
-        del z, raw
+        del z
         OUT.mkdir(parents=True, exist_ok=True)
         target = OUT / "vae_roundtrip.png"
         Image.fromarray(rgb, "RGB").save(target)
