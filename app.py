@@ -53,10 +53,12 @@ def create_app() -> Flask:
             for name in ("model", "qwen", "clip_projection", "video_vae", "audio_vae")
         )
         ffmpeg_ok = bool(status["ffmpeg"].get("available"))
-        status["inference_ready"] = torch_ok and llama_ok and files_ok and ffmpeg_ok
+        video_vae_ok = bool(status["video_vae"].get("compatible"))
+        status["inference_ready"] = torch_ok and llama_ok and files_ok and ffmpeg_ok and video_vae_ok
         status["inference_note"] = (
             "Runtime prerequisites detected. A model checkpoint preflight runs when generation starts."
             if status["inference_ready"] else
+            status["video_vae"].get("reason") or
             "Check the configured Q3_K transformer, Qwen GGUF, ClipProj, both VAE checkpoints, "
             "CUDA-enabled PyTorch, the custom llama.cpp layer-output binding, and FFmpeg."
         )
@@ -103,6 +105,7 @@ def create_app() -> Flask:
                     "model", "qwen", "clip_projection", "video_vae", "audio_vae"
                 ))
                 and status["ffmpeg"].get("available")
+                and status["video_vae"].get("compatible")
             )
             if not ready:
                 return jsonify({"error": "Runtime prerequisites are incomplete. Check System status."}), 409
