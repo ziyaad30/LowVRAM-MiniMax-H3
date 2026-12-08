@@ -139,6 +139,8 @@ def main():
 
     print("[1/3] Running standalone full-grid encode/decode...", flush=True)
     standalone_latent, standalone_image, standalone_model = standalone_roundtrip(image)
+    import debug_app
+    debug_app._model = None
     del standalone_model
     gc.collect()
     torch.cuda.empty_cache()
