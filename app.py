@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import io
 import math
+import tempfile
 from pathlib import Path
 
 from flask import Flask, jsonify, render_template, request, send_from_directory, url_for
@@ -93,7 +95,8 @@ def create_app() -> Flask:
 
     @app.post("/api/generate")
     def api_generate():
-        data = request.get_json(silent=True) or {}
+        data = request.form if request.mimetype == "multipart/form-data" else (request.get_json(silent=True) or {})
+        image_path = None
         try:
             prompt = str(data.get("prompt", "")).strip()
             if not prompt:
@@ -107,7 +110,8 @@ def create_app() -> Flask:
             video_shift = float(data.get("video_shift", 12.0))
             audio_shift = float(data.get("audio_shift", 3.0))
             sampler = str(data.get("sampler", "res_multistep"))
-            trim_working_set = bool(data.get("trim_working_set", True))
+            trim_value = data.get("trim_working_set", True)
+            trim_working_set = (trim_value.strip().lower() in {"1", "true", "yes", "on"}) if isinstance(trim_value, str) else bool(trim_value)
             trim_interval_blocks = int(data.get("trim_interval_blocks", 10))
             if width <= 0 or height <= 0 or width % 32 or height % 32:
                 raise ValueError("Width and height must be positive multiples of 32.")
@@ -139,17 +143,39 @@ def create_app() -> Flask:
             )
             if not ready:
                 return jsonify({"error": "Runtime prerequisites are incomplete. Check System status."}), 409
+            image_upload = request.files.get("image") if request.mimetype == "multipart/form-data" else None
+            if image_upload and image_upload.filename:
+                payload = image_upload.stream.read(20 * 1024 * 1024 + 1)
+                if len(payload) > 20 * 1024 * 1024:
+                    raise ValueError("Reference image must be 20 MB or smaller.")
+                try:
+                    from PIL import Image
+                    with Image.open(io.BytesIO(payload)) as check:
+                        if check.format not in {"PNG", "JPEG", "WEBP", "BMP"}:
+                            raise ValueError("Use a PNG, JPEG, WEBP, or BMP reference image.")
+                        check.verify()
+                except ValueError:
+                    raise
+                except Exception as exc:
+                    raise ValueError("The uploaded reference image is invalid or unsupported.") from exc
+                with tempfile.NamedTemporaryFile(prefix="h3_i2v_", suffix=".img", delete=False) as temp:
+                    temp.write(payload)
+                    image_path = temp.name
             job = jobs.start({
                 "prompt": prompt, "width": width, "height": height,
                 "frames": frames, "fps": fps, "steps": steps, "seed": seed,
                 "video_shift": video_shift, "audio_shift": audio_shift,
                 "sampler": sampler, "trim_working_set": trim_working_set,
-                "trim_interval_blocks": trim_interval_blocks,
+                "trim_interval_blocks": trim_interval_blocks, "image_path": image_path,
             })
             return jsonify(job), 202
         except (TypeError, ValueError) as exc:
+            if image_path:
+                Path(image_path).unlink(missing_ok=True)
             return jsonify({"error": str(exc)}), 400
         except RuntimeError as exc:
+            if image_path:
+                Path(image_path).unlink(missing_ok=True)
             return jsonify({"error": str(exc)}), 409
 
     @app.get("/api/job")
