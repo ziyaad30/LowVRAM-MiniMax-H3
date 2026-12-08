@@ -30,7 +30,7 @@ The application uses fixed paths in `management/settings.py`, matching the local
 | FL2VA transformer (Q3_K) | `models\diffusion_models\minimax_h3_fl2va_pruned-Q3_K.gguf` |
 | Qwen3-VL 4B text encoder | `models\text_encoders\Qwen3VL-4B-Instruct-Q4_K_M.gguf` |
 | H3 ClipProj-v3.1 | `models\clip_projections\mmh3-4b-ClipProj-v3.1.safetensors` |
-| Original H3 video VAE encoder (I2V reference-image encoding) | `models\vae\minimax_h3_video_vae_fp16.safetensors` |
+| LightVAE-Lite INT8 ConvRot video VAE (I2V encoder and video decoder) | `models\vae\minimax_h3_lightvae_lite_vae_int8_convrot.safetensors` |
 | LightVAE-Lite INT8 ConvRot video decoder | `models\vae\minimax_h3_lightvae_lite_vae_int8_convrot.safetensors` |
 | H3 FP32 audio decoder | `models\vae\minimax_h3_audio_vae_fp32.safetensors` |
 
