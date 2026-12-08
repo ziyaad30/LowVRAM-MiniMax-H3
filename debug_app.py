@@ -15,7 +15,7 @@ import scalerack
 from safetensors import safe_open
 
 from management.settings import SETTINGS
-from engine.h3_native.vae import load_h3_video_vae, TemporalPlan, token_ids, unpatch_rows
+from engine.h3_native.vae import load_h3_video_vae, token_ids, unpatch_rows
 from engine.h3_native.dynamo import mark_token_axis
 
 def _debug_full_grid_decoder_forward(self, x, full_dims=None, offset=None):
@@ -324,10 +324,6 @@ def run_test():
         with torch.inference_mode():
             z = latent.to(device=model.device, dtype=model.dtype)
             z = z * model.latents_std.to(z) + model.latents_mean.to(z)
-            plan = TemporalPlan.of(
-                z.shape[2], model.clip_length, model.token_drop,
-                ratio_t=model.patch_size_t,
-            )
             # Match MiniMaxH3VideoVAE.decode() exactly: a single latent is
             # repeated tokens_chunk_size times (5 for clip_length=17, ratio_t=4).
             clip = z.repeat(1, 1, model.tokens_chunk_size, 1, 1)
