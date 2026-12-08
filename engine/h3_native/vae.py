@@ -1421,7 +1421,8 @@ def load_h3_video_vae(
                       construct=construct,
                       state_map=lambda state_dict, vae: _video_state(state_dict, vae, vae_path),
                       dtype=dtype,
-                      skip_prefixes=skip_prefixes)
+                      skip_prefixes=skip_prefixes,
+                      include_prefixes=include_prefixes)
 
 
 def load_h3_video_family_vae(
