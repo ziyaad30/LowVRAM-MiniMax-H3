@@ -987,15 +987,15 @@ class AutoencoderKLH3Video(nn.Module):
         return self.decoder(self.post_quant_conv(z), full_dims=full_dims, offset=offset)
 
     def _tiled_decode(self, z: torch.Tensor, frames: slice = slice(None)) -> torch.Tensor:
-        """One clip's latent -> pixels, tiled spatially, keeping only ``frames`` — dropped
-        per tile rather than per clip, since a tile's pixels are the largest thing held.
+        """ComfyUI-compatible spatial decode: each tile uses tile-local RoPE coordinates.
+
+        ComfyUI's MiniMaxH3VideoVAE.tiled_decode calls _decode_pixels(tile) without
+        full-grid dimensions or offsets. Passing global coordinates here changes every
+        tile's positional embeddings and produces a different image from ComfyUI.
         """
-        full_dims = tuple(z.shape[-3:])
         return tiled_canvas(
             z,
-            lambda tile, offset: self._decode_pixels(
-                tile, full_dims=full_dims, offset=offset
-            )[:, :, frames],
+            lambda tile, _offset: self._decode_pixels(tile)[:, :, frames],
             self.patch_size, self.tile_size, self.tile_blend,
         )
 
