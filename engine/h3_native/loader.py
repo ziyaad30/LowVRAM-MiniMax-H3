@@ -58,7 +58,7 @@ def _marker(tensor):
 
 
 def load_codec(vae_path, device, *, what, construct: Callable, dtype=None,
-               signature=None, key_map=None, state_map=None):
+               signature=None, key_map=None, state_map=None, skip_prefixes=()):
     path = Path(vae_path)
     header = read_header(path)
     if signature is not None:
@@ -69,8 +69,9 @@ def load_codec(vae_path, device, *, what, construct: Callable, dtype=None,
 
     # Keep only small key/shape metadata. Never build a checkpoint-sized state dict.
     selected = {key for key in header.shapes
-                if key.startswith("decoder.") or key.startswith("post_quant_conv.")
-                or key in {"latents_mean", "latents_std"}}
+                if (key.startswith("decoder.") or key.startswith("post_quant_conv.")
+                    or key in {"latents_mean", "latents_std"})
+                and not any(key.startswith(prefix) for prefix in skip_prefixes)}
     if state_map is not None:
         # The H3 video state mapper is intentionally tensor-local (latent-stat reshape).
         # A whole-dict mapper would defeat streaming and is therefore rejected.
@@ -164,8 +165,80 @@ def load_codec(vae_path, device, *, what, construct: Callable, dtype=None,
         model.post_quant_conv.bias = torch.nn.Parameter(
             torch.zeros(24, dtype=torch.float16), requires_grad=False)
 
-    unloaded = [name for name, parameter in model.decoder.named_parameters() if parameter.is_meta]
+    unloaded = [name for name, parameter in model.decoder.named_parameters()
+                if parameter.is_meta and not any(
+                    ("decoder." + name).startswith(prefix) for prefix in skip_prefixes
+                )]
     if unloaded:
         raise RuntimeError(f"{what} left decoder parameters unloaded: {unloaded[:6]}")
     model.eval().requires_grad_(False)
     return model
+
+
+def load_module_from_safetensors(model, checkpoint_path, source_prefix, module, *,
+                                 dtype=torch.float16):
+    """Materialize one meta-device module from a safetensors prefix.
+
+    Only tensors belonging to this module are read. The caller can move the
+    module to its compute device and return it to meta afterwards, keeping the
+    complete checkpoint out of host RAM.
+    """
+    loaded = set()
+    expected = set(module.state_dict().keys())
+    scales = {}
+    markers = {}
+
+    with safe_open(str(checkpoint_path), framework="pt", device="cpu") as handle:
+        available = set(handle.keys())
+        names = [key for key in available if key.startswith(source_prefix)]
+        if not names:
+            raise RuntimeError(f"No checkpoint tensors found for {source_prefix}")
+
+        bases = {key[len(source_prefix):-len(".weight")] for key in names
+                 if key.endswith(".weight") and len(handle.get_slice(key).get_shape()) == 2}
+        for base in bases:
+            scale_key = source_prefix + base + ".weight_scale"
+            marker_key = source_prefix + base + ".comfy_quant"
+            if scale_key in available:
+                scales[base] = handle.get_tensor(scale_key)
+            if marker_key in available:
+                markers[base] = _marker(handle.get_tensor(marker_key))
+
+        for source_name in names:
+            local_name = source_name[len(source_prefix):]
+            if local_name.endswith((".weight_scale", ".comfy_quant")):
+                continue
+            tensor = handle.get_tensor(source_name)
+            if local_name.endswith(".weight") and tensor.dtype == torch.int8:
+                base = local_name[:-len(".weight")]
+                target = module.get_submodule(base)
+                scale = scales.pop(base, None)
+                profile = markers.get(base)
+                if not hasattr(target, "load_quantized") or scale is None:
+                    raise RuntimeError(f"Incomplete quantized tensor pair: {source_name}")
+                if not profile or not profile.get("convrot", False):
+                    raise RuntimeError(f"{source_name} has no explicit ConvRot profile.")
+                params = TensorWiseINT8Layout.Params(
+                    scale=scale, orig_dtype=dtype, orig_shape=tuple(tensor.shape),
+                    is_weight=True, convrot=True,
+                    convrot_groupsize=int(profile.get("convrot_groupsize", 256)))
+                target.load_quantized(QuantizedTensor(tensor, "TensorWiseINT8Layout", params))
+                loaded.add(local_name)
+                del tensor
+                continue
+
+            if tensor.is_floating_point():
+                tensor = tensor.to(dtype=dtype)
+            result = module.load_state_dict({local_name: tensor}, strict=False, assign=True)
+            if local_name not in expected or local_name in result.unexpected_keys:
+                raise RuntimeError(f"Unexpected tensor in {source_prefix}: {local_name}")
+            loaded.add(local_name)
+            del tensor, result
+
+    missing = sorted(expected - loaded)
+    if missing:
+        raise RuntimeError(f"Incomplete module {source_prefix}; missing {missing[:8]}")
+    if scales:
+        raise RuntimeError(f"Orphan quantization scales in {source_prefix}: {list(scales)[:4]}")
+    module.eval().requires_grad_(False)
+    return module
