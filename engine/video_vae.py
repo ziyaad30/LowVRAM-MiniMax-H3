@@ -5,7 +5,9 @@ import os
 import types
 from pathlib import Path
 import torch
+from safetensors import safe_open
 from .h3_native.vae import load_h3_video_vae, token_ids, unpatch_rows
+from .h3_native.loader import load_module_from_safetensors
 from .memory import cuda_memory_snapshot, host_memory_snapshot
 
 DTYPE = torch.float16
@@ -57,11 +59,18 @@ def _streaming_decoder_forward(self, x):
     total = len(self.transformer_blocks)
     cleanup_every = _cleanup_interval()
     for index, block in enumerate(self.transformer_blocks):
+        prefix = f"decoder.transformer_blocks.{index}."
+        load_module_from_safetensors(
+            self, self._h3_checkpoint_path, prefix, block, dtype=DTYPE
+        )
         block.to(device=device)
         try:
             hidden = block(hidden, rope)
         finally:
-            block.to(device="cpu")
+            # Drop this block's host and device weights. The next iteration
+            # reloads only its own tensors from the checkpoint.
+            block.to(device="meta")
+            gc.collect()
         completed = index + 1
         if cleanup_every and (completed % cleanup_every == 0 or completed == total):
             allocated, reserved = _release_cuda_cache()
@@ -108,7 +117,11 @@ class H3VideoDecoder:
         if not self.checkpoint.is_file():
             raise FileNotFoundError(f"H3 video VAE checkpoint not found: {self.checkpoint}")
         print(f"[H3 VAE] Loading INT8 ConvRot decoder: {self.checkpoint}", flush=True)
-        self.model = load_h3_video_vae(str(self.checkpoint), device="cpu", dtype=DTYPE)
+        self.model = load_h3_video_vae(
+            str(self.checkpoint), device="cpu", dtype=DTYPE,
+            skip_prefixes=("decoder.transformer_blocks.",),
+        )
+        self.model._h3_checkpoint_path = str(self.checkpoint)
         self.model.decoder.forward = types.MethodType(_streaming_decoder_forward, self.model.decoder)
         self.model._decode_pixels = types.MethodType(_streaming_decode_pixels, self.model)
         self._closed = False
