@@ -194,22 +194,23 @@ def run_test():
             array = np.asarray(image, dtype=np.uint8).copy()
 
         model = get_model()
-        # Match ComfyUI's one-image path exactly: uint8 RGB -> float32 [0,1],
-        # ImageNet normalization, one-frame encoder path, then keep only the final
-        # temporal posterior cell (the image codec's canonical single-frame latent).
+        # Faithful single-image path from ComfyUI MiniMaxH3VideoVAE, without
+        # spatial tiling: normalize pixels, call encoder directly, keep final
+        # temporal posterior cell, then decode a repeated latent clip and retain
+        # its first real frame.
         pixels = torch.from_numpy(array).permute(2, 0, 1).unsqueeze(0).unsqueeze(2)
         del array, image
-        print(f"[DEBUG VAE] Encoding ONE image {width}x{height}", flush=True)
+        print(f"[DEBUG VAE] Encoding ONE image {width}x{height} (no tiling)", flush=True)
         model.encoder.to("cuda")
         try:
             with torch.inference_mode():
-                x = pixels.to(device="cuda", dtype=torch.float32).div_(255.0)
-                x = (x - model.pixel_mean.to(device="cuda")) / model.pixel_std.to(device="cuda")
+                x = pixels.to(device="cuda", dtype=torch.float32).div_(127.5).sub_(1.0)
+                x = ((x + 1.0) * 0.5 - model.pixel_mean.to(x)) / model.pixel_std.to(x)
                 x = x.to(dtype=torch.float16)
-                moments = model._tiled_moments(x).float()
-                moments = moments[:, :, -1:]  # ComfyUI _encode(): single-image temporal trim
-                mean = moments[:, :24]
-                latent = (mean - model.latents_mean.to(mean)) / model.latents_std.to(mean)
+                moments = model._encode_moments(x).float()
+                moments = moments[:, :, -1:, :, :]  # ComfyUI encode(): one-image temporal trim
+                mean = torch.chunk(moments, 2, dim=1)[0]
+                latent = ((mean - model.latents_mean.to(mean)) / model.latents_std.to(mean))
                 latent = latent.detach().to("cpu", dtype=torch.float32).contiguous()
                 del x, moments, mean
         finally:
@@ -217,11 +218,24 @@ def run_test():
             del pixels
         torch.cuda.synchronize()
         print(f"[DEBUG VAE] Encoded latent: {tuple(latent.shape)}; starting decode", flush=True)
+
+        # ComfyUI decode() does not decode a lone causal latent cold. It repeats
+        # it to one complete clip, then keeps the first non-padding pixel frame.
+        ratio_t = model.patch_size_t
+        frame_pre_padding = (-model.clip_length) % ratio_t
+        tokens_chunk_size = (model.clip_length + ratio_t - 1) // ratio_t
+        z = latent.to(device="cuda", dtype=torch.float16)
+        z = z * model.latents_std.to(z) + model.latents_mean.to(z)
+        z = z.expand(-1, -1, tokens_chunk_size, -1, -1).contiguous()
         with torch.inference_mode():
-            decoded = model.decode_to_pixels(latent)
+            raw = model._decode_pixels(z)
+            decoded = raw[:, :, frame_pre_padding:frame_pre_padding + 1]
+            decoded = (decoded.float() * model.pixel_std.to(device=decoded.device) +
+                       model.pixel_mean.to(device=decoded.device)).clamp_(0.0, 1.0)
         torch.cuda.synchronize()
-        frame = decoded[0, :, 0].detach().float().cpu().clamp(-1, 1)
-        rgb = ((frame.permute(1, 2, 0).numpy() + 1.0) * 127.5).round().clip(0, 255).astype(np.uint8)
+        frame = decoded[0, :, 0].detach().cpu()
+        rgb = (frame.permute(1, 2, 0).numpy() * 255.0).round().clip(0, 255).astype(np.uint8)
+        del z, raw
         OUT.mkdir(parents=True, exist_ok=True)
         target = OUT / "vae_roundtrip.png"
         Image.fromarray(rgb, "RGB").save(target)
