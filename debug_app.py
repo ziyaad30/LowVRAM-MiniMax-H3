@@ -306,11 +306,8 @@ def run_test():
                 x = pixels.to(device="cuda", dtype=torch.float32).div_(127.5).sub_(1.0)
                 x = ((x + 1.0) * 0.5 - model.pixel_mean.to(x)) / model.pixel_std.to(x)
                 x = x.to(dtype=torch.float16)
-                # Match ComfyUI's normal VAE Encode path. Its spatial overlap
-                # and blending are part of the codec wrapper, not user-facing tiling.
-                # The encoder receives each tile with the same full-image coverage and
-                # the latent overlaps are blended by the codec helper.
-                moments = model._tiled_moments(x).float()[:, :, -1:]
+                # True full-image encode: one encoder pass over the entire image.
+                moments = model._encode_moments(x).float()[:, :, -1:]
                 mean = moments[:, :model.z_dim]
                 latent = ((mean - model.latents_mean.to(mean)) / model.latents_std.to(mean))
                 latent = latent.detach().to("cpu", dtype=torch.float32).contiguous()
@@ -326,16 +323,13 @@ def run_test():
         with torch.inference_mode():
             z = latent.to(device=model.device, dtype=model.dtype)
             z = z * model.latents_std.to(z) + model.latents_mean.to(z)
-            # Match ComfyUI's normal VAE Decode path: repeat the single latent
-            # for temporal context, then use the codec's canonical spatial overlap
-            # and blend path. The custom decoder only stages transformer blocks;
-            # it does not change the decoder's math or tile coordinates.
+            # True full-grid decode: one decoder pass over the complete latent grid.
             plan = __import__("engine.h3_native.vae", fromlist=["TemporalPlan"]).TemporalPlan.of(
                 1, model.clip_length, model.token_drop, ratio_t=model.patch_size_t
             )
             clip = z.expand(-1, -1, plan.chunk_tokens, -1, -1)
             frame = slice(plan.pre_padding, plan.pre_padding + 1)
-            frame_raw = model._tiled_decode(clip, frames=frame)
+            frame_raw = model._decode_pixels(clip)[:, :, frame]
             decoded = model._finalize(frame_raw).float()
             del z, clip, frame_raw
             decoded = ((decoded + 1.0) * 0.5).clamp_(0.0, 1.0)
