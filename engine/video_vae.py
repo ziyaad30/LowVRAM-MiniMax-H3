@@ -1,6 +1,7 @@
 """Standalone low-VRAM MiniMax H3 INT8 ConvRot video decoder."""
 from __future__ import annotations
 import gc
+import os
 import types
 from pathlib import Path
 import torch
@@ -8,6 +9,27 @@ from .h3_native.vae import load_h3_video_vae, token_ids, unpatch_rows
 from .memory import cuda_memory_snapshot, host_memory_snapshot
 
 DTYPE = torch.float16
+
+# Release cached CUDA allocations periodically while streaming decoder blocks.
+# Set H3_VAE_CLEANUP_EVERY_BLOCKS=0 to disable periodic cleanup.
+def _cleanup_interval() -> int:
+    raw = os.environ.get("H3_VAE_CLEANUP_EVERY_BLOCKS", "4")
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ValueError("H3_VAE_CLEANUP_EVERY_BLOCKS must be a non-negative integer.") from exc
+    if value < 0:
+        raise ValueError("H3_VAE_CLEANUP_EVERY_BLOCKS must be a non-negative integer.")
+    return value
+
+
+def _release_cuda_cache() -> tuple[float, float]:
+    """Collect unreachable temporaries and return unused CUDA allocator blocks."""
+    gc.collect()
+    torch.cuda.empty_cache()
+    allocated = torch.cuda.memory_allocated() / (1024 ** 2)
+    reserved = torch.cuda.memory_reserved() / (1024 ** 2)
+    return allocated, reserved
 
 def _streaming_decoder_forward(self, x):
     batch, _, frames, height, width = x.shape
@@ -33,6 +55,7 @@ def _streaming_decoder_forward(self, x):
     del ids, suffix
 
     total = len(self.transformer_blocks)
+    cleanup_every = _cleanup_interval()
     for index, block in enumerate(self.transformer_blocks):
         block.to(device=device)
         try:
