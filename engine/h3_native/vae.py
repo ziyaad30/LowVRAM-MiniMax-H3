@@ -1399,6 +1399,7 @@ def load_h3_video_vae(
     dtype: Optional[torch.dtype] = None,
     *,
     skip_prefixes: tuple[str, ...] = (),
+    include_prefixes: tuple[str, ...] = (),
 ) -> AutoencoderKLH3Video:
     """Load the stock H3 video VAE from ``vae_path``.
 
