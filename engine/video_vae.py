@@ -109,7 +109,7 @@ def _streaming_decode_pixels(self, z):
     return self.decoder(z)
 
 class H3VideoDecoder:
-    """CPU-resident H3 VAE with one quantized transformer block on CUDA at a time."""
+    """Disk-backed H3 VAE; only the active transformer block is resident."""
     def __init__(self, checkpoint: str | Path):
         if not torch.cuda.is_available():
             raise RuntimeError("H3 video VAE decoding requires CUDA.")
@@ -127,7 +127,11 @@ class H3VideoDecoder:
         self._closed = False
         self.last_cuda_memory = {"available": False}
         self.last_host_memory = {"available": False}
-        print(f"[H3 VAE] Ready; {len(self.model.decoder.transformer_blocks)} blocks, CPU-resident.", flush=True)
+        print(
+            f"[H3 VAE] Ready; {len(self.model.decoder.transformer_blocks)} transformer "
+            "blocks will be loaded from disk one at a time.",
+            flush=True,
+        )
 
     @torch.inference_mode()
     def decode(self, video_latent: torch.Tensor) -> torch.Tensor:
