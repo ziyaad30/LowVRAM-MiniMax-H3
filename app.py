@@ -57,7 +57,7 @@ def create_app() -> Flask:
         status["inference_note"] = (
             "Runtime prerequisites detected. A model checkpoint preflight runs when generation starts."
             if status["inference_ready"] else
-            "Configure the Q3_K transformer, Qwen GGUF, ClipProj, both VAE checkpoints, "
+            "Check the configured Q3_K transformer, Qwen GGUF, ClipProj, both VAE checkpoints, "
             "CUDA-enabled PyTorch, the custom llama.cpp layer-output binding, and FFmpeg."
         )
         status["job"] = jobs.status()
