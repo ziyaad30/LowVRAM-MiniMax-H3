@@ -143,8 +143,8 @@ def load_codec(vae_path, device, *, what, construct: Callable, dtype=None,
 
     if scales:
         raise RuntimeError(f"orphan INT8 scales: {list(scales)[:4]}")
-    if not convrot_count and not skip_prefixes:
-        raise RuntimeError("No ConvRot profiles were found in the INT8 VAE.")
+    if not convrot_count and any(key.startswith("decoder.") for key in selected):
+        raise RuntimeError("No ConvRot profiles were found in the INT8 VAE decoder.")
 
     from .vae import (LATENTS_MEAN, LATENTS_STD, PIXEL_MEAN, PIXEL_STD,
                       ROPE_THETA, VIDEO_ROPE_DIM_RATIO)
