@@ -75,10 +75,11 @@ def save_comparison(path: Path, images: list[tuple[str, Image.Image]]) -> None:
     canvas.save(path)
 
 
-def standalone_roundtrip(image: Image.Image):
+def standalone_roundtrip(image: Image.Image, checkpoint: Path):
     sys.path.insert(0, str(PROJECT_ROOT))
     import debug_app
 
+    debug_app.CHECKPOINT = checkpoint
     model = debug_app.get_model()
     width, height = image.size
     array = np.asarray(image, dtype=np.uint8).copy()
@@ -138,7 +139,7 @@ def main():
     output_dir.mkdir(parents=True, exist_ok=True)
 
     print("[1/3] Running standalone full-grid encode/decode...", flush=True)
-    standalone_latent, standalone_image, standalone_model = standalone_roundtrip(image)
+    standalone_latent, standalone_image, standalone_model = standalone_roundtrip(image, checkpoint)
     import debug_app
     debug_app._model = None
     del standalone_model
