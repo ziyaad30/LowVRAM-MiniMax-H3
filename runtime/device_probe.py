@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import shutil
+import importlib.util
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -77,40 +78,47 @@ def _file_status(path: Path | None, expected: str) -> dict[str, Any]:
 
 
 def _probe_video_vae(path: Path) -> dict[str, Any]:
-    result = _file_status(path, "MiniMax H3 LightVAE-Lite INT8 ConvRot safetensors")
+    result = _file_status(path, "MiniMax H3 INT8 ConvRot video VAE safetensors")
     if not result["exists"]:
         result.update({"compatible": False, "format": "missing"})
         return result
     try:
         from safetensors import safe_open
         with safe_open(str(path), framework="pt", device="cpu") as handle:
-            metadata = handle.metadata() or {}
             keys = set(handle.keys())
-        if "minimax_h3_video_vae" in metadata:
+        required = {
+            "encoder.conv_in.weight",
+            "decoder.x_embedder.weight",
+            "decoder.transformer_blocks.0.attn.to_qkv.weight",
+            "decoder.proj_out.weight",
+        }
+        markers = [k for k in keys if k.endswith(".comfy_quant")]
+        scales = [k for k in keys if k.endswith(".weight_scale")]
+        try:
+            from comfy_kitchen.tensor import QuantizedTensor, TensorWiseINT8Layout
+            kitchen = True
+        except Exception:
+            kitchen = False
+        if required <= keys and markers and scales:
+            result.update({
+                "compatible": kitchen,
+                "format": "H3 INT8 ConvRot combined VAE",
+                "tensor_count": len(keys),
+                "quantized_layers": len(markers),
+                "runtime": "standalone TensorWiseINT8Layout",
+            })
+            if not kitchen:
+                result["reason"] = "Install comfy-kitchen from requirements.txt for INT8 ConvRot tensor dispatch."
+        else:
+            missing = sorted(required - keys)
             result.update({
                 "compatible": False,
-                "format": "H3 INT8 ConvRot combined VAE",
-                "reason": (
-                    "This checkpoint uses decoder.x_embedder/to_qkv INT8 ConvRot "
-                    "weights and ComfyUI quant metadata. The current standalone "
-                    "LightVAE decoder port expects the older architecture/FP16 "
-                    "checkpoint layout; its loader must be ported before generation."
-                ),
-                "tensor_count": len(keys),
-            })
-        elif "architecture" in metadata:
-            result.update({"compatible": True, "format": "standalone LightVAE architecture"})
-        else:
-            result.update({
-                "compatible": False, "format": "unknown safetensors",
-                "reason": "No recognized H3 LightVAE architecture metadata was found.",
+                "format": "unrecognized H3 VAE safetensors",
+                "reason": f"Missing required tensors or quant metadata (missing={missing[:4]}, quant_markers={len(markers)}, scales={len(scales)}).",
             })
     except Exception as exc:
-        result.update({
-            "compatible": False,
-            "format": "unreadable",
-            "reason": f"{type(exc).__name__}: {exc}",
-        })
+        result.update({"compatible": False, "format": "unreadable",
+                       "reason": f"{type(exc).__name__}: {exc}"})
     return result
 
 

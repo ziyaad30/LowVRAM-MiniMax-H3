@@ -4,13 +4,13 @@ A standalone Flask application for MiniMax-H3 FL2VA (joint video and audio gener
 
 ## Current status
 
-The standalone Flask interface, job manager, block-level progress/cancellation, Q3_K streamed transformer core, Qwen/ClipProj text conditioning, and CPU-first stereo AudioVAE decoder have been ported. The exact INT8 ConvRot video VAE checkpoint is configured, but its matching standalone decoder path is not ported yet.
+The standalone Flask interface, job manager, block-level progress/cancellation, Q3_K streamed transformer core, Qwen/ClipProj text conditioning, CPU-first stereo AudioVAE decoder, and an independent H3 INT8 ConvRot video-VAE decoder are implemented. The VAE loader preserves quantized weights and streams one decoder block to CUDA at a time.
 
 **The full checkpoint run has not yet been validated in this new repository.** Generation is enabled only when all local model/toolchain prerequisites are detected; the first run performs the actual checkpoint preflight. The working ComfyUI implementation in [my-h3-tests](https://github.com/ziyaad30/my-h3-tests/tree/ComfyUI-H3) remains the behavioral reference and is not modified by this project.
 
 ## Design constraints
 
-- The inference engine is independent of Flask and contains no ComfyUI imports.
+- The inference engine is independent of Flask and contains no ComfyUI imports. The H3 VAE uses the standalone comfy-kitchen quantized tensor runtime.
 - Preserve joint video/audio denoising and separate video/audio latent outputs.
 - Keep the Q3_K GGUF checkpoint memory-mapped; do not load the complete transformer into RAM or VRAM.
 - Stage one active transformer block on CUDA at a time; stream matrix weight tiles.
@@ -35,7 +35,7 @@ The application uses fixed paths in `management/settings.py`, matching the local
 
 Model weights are not included in this repository. The paths are defined directly in `management/settings.py`; no environment variables are required. Change those constants there only if your model folder is somewhere else.
 
-**Video VAE compatibility note:** the configured `minimax_h3_lightvae_lite_vae_int8_convrot.safetensors` is the combined H3 LightVAE-Lite INT8 ConvRot checkpoint (about 1.04 GB). Its tensors use the newer `decoder.x_embedder` / `decoder.transformer_blocks.*.attn.to_qkv` layout with INT8 weights, row scales, and ComfyUI quantization metadata. The earlier standalone LightVAE port in this repository expects a different FP16 decoder checkpoint layout. The preflight now detects this difference and deliberately blocks generation until the matching INT8 ConvRot decoder is implemented. Merely changing the filename/path would not make the old loader compatible.
+The configured `minimax_h3_lightvae_lite_vae_int8_convrot.safetensors` is loaded by the standalone H3 ViT decoder port. INT8 ConvRot weights and row scales remain quantized; each decoder block is moved to CUDA for its forward pass and returned to CPU immediately afterwards. The pointwise post-quant convolution remains separate rather than being folded into a quantized projection. Run `python -m scripts.vae_smoke_test` to test the VAE without generating a full video.
 
 ### Qwen download
 
@@ -60,6 +60,7 @@ Place the five model files at the exact paths above, then run:
 
 ```powershell
 python -m scripts.preflight
+python -m scripts.vae_smoke_test
 python app.py
 ```
 
@@ -73,7 +74,7 @@ The existing ComfyUI FL2VA implementation has a recorded successful run on a GTX
 
 1. Standalone application and diagnostics — implemented.
 2. Standalone streamed transformer, Qwen conditioning, and FP32 AudioVAE port — implemented; local parity still required.
-3. Port the actual INT8 ConvRot LightVAE-Lite decoder and verify parity against the reference.
+3. Standalone INT8 ConvRot LightVAE-Lite decoder and block streaming — implemented; local GPU smoke test and ComfyUI output parity still required.
 4. Full Q3_K checkpoint preflight and one-step parity against the reference.
 5. Full FL2VA sampling parity and complete video/audio MP4 output test on the GTX 1650.
 6. Measure and optimize peak host RAM, CUDA memory, and elapsed time without reducing output quality.
