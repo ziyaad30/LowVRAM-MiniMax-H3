@@ -192,12 +192,26 @@ class ResnetBlock3D(nn.Module):
         return self.conv2(h, pre_norm=self.norm2, residual=x)
 
 
+class ResnetShortcut3D(nn.Module):
+    """LightVAE Lite's pruned residual block: only its shortcut path remains."""
+
+    def __init__(self, in_channels, out_channels):
+        super().__init__()
+        self.nin_shortcut = (
+            CausalConv3d(in_channels, out_channels, kernel_size=1)
+            if in_channels != out_channels else nn.Identity()
+        )
+
+    def forward(self, x):
+        return self.nin_shortcut(x)
+
+
 class EncoderFCN3D(nn.Module):
-    """The H3 video encoder: one ``ResnetBlock3D`` chain per ``ch_mult`` stage."""
+    """H3 encoder with checkpoint-described LightVAE Lite shortcut blocks."""
 
     def __init__(self, ch=CH, ch_mult=CH_MULT, num_res_blocks=NUM_RES_BLOCKS,
                  space_down=SPACE_DOWN, time_down=TIME_DOWN,
-                 in_channels=3, z_channels=Z_CHANNELS):
+                 in_channels=3, z_channels=Z_CHANNELS, kept_blocks=None):
         super().__init__()
         if not len(ch_mult) == len(space_down) == len(time_down):
             raise ValueError(
@@ -212,7 +226,11 @@ class EncoderFCN3D(nn.Module):
         for i_level, mult in enumerate(ch_mult):
             level = nn.Module()
             level.block = nn.ModuleList(
-                ResnetBlock3D(block_in[i_level] if i == 0 else block_mid[i_level], block_mid[i_level])
+                (ResnetBlock3D if kept_blocks is None or (i_level, i) in kept_blocks
+                 else ResnetShortcut3D)(
+                    block_in[i_level] if i == 0 else block_mid[i_level],
+                    block_mid[i_level],
+                )
                 for i in range(num_res_blocks)
             )
             if space_down[i_level] * time_down[i_level] > 1:
@@ -891,7 +909,8 @@ class AutoencoderKLH3Video(nn.Module):
                  time_down=TIME_DOWN, dim: int = 2048, num_layers: int = 36,
                  clip_length: int = CLIP_LENGTH, token_drop: int = TOKEN_DROP,
                  latents_mean=LATENTS_MEAN, latents_std=LATENTS_STD,
-                 tile_size: int = TILE_SIZE, tile_blend: int = TILE_BLEND):
+                 tile_size: int = TILE_SIZE, tile_blend: int = TILE_BLEND,
+                 encoder_kept_blocks=None):
         """The release's geometry by default.
 
         The decoder un-patchifies exactly what the encoder's strides compressed, so both
@@ -907,7 +926,7 @@ class AutoencoderKLH3Video(nn.Module):
         self.tile_blend = tile_blend
 
         self.encoder = EncoderFCN3D(ch=ch, ch_mult=ch_mult, space_down=space_down,
-                                    time_down=time_down)
+                                    time_down=time_down, kept_blocks=encoder_kept_blocks)
         self.decoder = ViTDecoder(self.patch_size, dim=dim, num_layers=num_layers,
                                   patch_size_t=self.patch_size_t,
                                   rope_dim_ratio=VIDEO_ROPE_DIM_RATIO, rope_axes=3)
@@ -1331,6 +1350,12 @@ def _video_geometry(header: Header, blocks: str = "decoder.transformer_blocks.")
         "num_layers": header.block_count(blocks),
         "clip_length": config.get("vae_clip_length", CLIP_LENGTH),
         "token_drop": config.get("vae_token_drop", TOKEN_DROP),
+        # ComfyUI's LightVAE Lite rule: conv1.weight marks a retained full block.
+        "encoder_kept_blocks": {
+            (int(key.split(".")[2]), int(key.split(".")[4]))
+            for key in header.shapes
+            if key.startswith("encoder.down.") and key.endswith(".conv1.weight")
+        },
     }
 
     # The decoder answers the pixels one latent cell holds, so its output width is the
