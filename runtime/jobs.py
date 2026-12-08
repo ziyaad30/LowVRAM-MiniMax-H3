@@ -4,6 +4,7 @@ from __future__ import annotations
 import threading
 import time
 import uuid
+from pathlib import Path
 from typing import Callable
 
 
@@ -68,6 +69,13 @@ class GenerationJobManager:
             else:
                 state, result = "error", None
                 error = f"{type(exc).__name__}: {exc}"
+        finally:
+            image_path = arguments.get("image_path")
+            if image_path:
+                try:
+                    Path(image_path).unlink(missing_ok=True)
+                except OSError:
+                    pass
         with self._lock:
             if self._job and self._job["id"] == job_id:
                 self._job.update({
