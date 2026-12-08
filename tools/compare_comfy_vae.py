@@ -140,8 +140,12 @@ def main():
     parser.add_argument("--height", type=int, default=512)
     args = parser.parse_args()
 
+    # Python sets sys.path[0] to the tools/ directory when this file is run
+    # as `python tools\\compare_comfy_vae.py`; add the repository root first.
+    if str(PROJECT_ROOT) not in sys.path:
+        sys.path.insert(0, str(PROJECT_ROOT))
     from management.settings import SETTINGS
-    checkpoint = args.checkpoint or SETTINGS.video_vae_path
+    checkpoint = Path(args.checkpoint or SETTINGS.video_vae_path).expanduser()
     if not args.comfy_root.joinpath("comfy", "sd.py").is_file():
         raise FileNotFoundError(f"ComfyUI source not found under: {args.comfy_root}")
     if not checkpoint.is_file():
