@@ -96,7 +96,7 @@ class H3Pipeline:
             raise GenerationCancelled("Generation cancelled after prompt encoding.")
         keyframes = []
         if image_path:
-            image_encoder = H3ImageConditionEncoder(self.video_vae_encoder_path)
+            image_encoder = H3ImageConditionEncoder(self.video_vae_path)
             try:
                 image_latent = image_encoder.encode(image_path, width, height)
                 keyframes.append({"latent": image_latent, "resolved_frame_index": 0})
