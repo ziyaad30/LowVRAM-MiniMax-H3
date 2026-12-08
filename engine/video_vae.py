@@ -182,8 +182,10 @@ class H3ImageConditionEncoder:
         try:
             x = ((x.float() / 255.0 - self.model.pixel_mean.to(device=x.device)) /
                  self.model.pixel_std.to(device=x.device)).to(dtype=DTYPE)
-            moments = self.model._tiled_moments(x).float()
-            mean = moments[:, :24]
+            # Match debug_app.py's VAEEncode -> StandaloneComfyVAE.encode
+            # exactly: one full-frame encoder pass, posterior mean, no tiled wrapper.
+            moments = self.model._encode_moments(x).float()[:, :, -1:]
+            mean = moments.chunk(2, dim=1)[0]
             latent = (mean - torch.tensor(LATENTS_MEAN, device=mean.device).view(1, 24, 1, 1, 1)) / \
                      torch.tensor(LATENTS_STD, device=mean.device).view(1, 24, 1, 1, 1)
             latent = latent.detach().to(device="cpu", dtype=torch.float32).contiguous()
