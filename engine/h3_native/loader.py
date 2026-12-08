@@ -72,7 +72,7 @@ def load_codec(vae_path, device, *, what, construct: Callable, dtype=None,
                 if ((key.startswith("decoder.") or key.startswith("post_quant_conv.")
                      or key in {"latents_mean", "latents_std"}
                      or any(key.startswith(prefix) for prefix in include_prefixes))
-                    and not any(key.startswith(prefix) for prefix in skip_prefixes)}
+                    and not any(key.startswith(prefix) for prefix in skip_prefixes))}
     if state_map is not None:
         # The H3 video state mapper is intentionally tensor-local (latent-stat reshape).
         # A whole-dict mapper would defeat streaming and is therefore rejected.
