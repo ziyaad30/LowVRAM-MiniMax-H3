@@ -1390,13 +1390,16 @@ def load_h3_sol_vae(
                       signature=H3_SOL_SIGNATURE,
                       construct=construct,
                       state_map=lambda state_dict, vae: _video_state(state_dict, vae, vae_path),
-                      dtype=dtype)
+                      dtype=dtype,
+                      skip_prefixes=skip_prefixes)
 
 
 def load_h3_video_vae(
     vae_path: str,
     device: Union[str, torch.device],
     dtype: Optional[torch.dtype] = None,
+    *,
+    skip_prefixes: tuple[str, ...] = (),
 ) -> AutoencoderKLH3Video:
     """Load the stock H3 video VAE from ``vae_path``.
 
