@@ -28,7 +28,7 @@ The application uses fixed paths in `management/settings.py`, matching the local
 | Purpose | Exact default path |
 | --- | --- |
 | FL2VA transformer (Q3_K) | `models\diffusion_models\minimax_h3_fl2va_pruned-Q3_K.gguf` |
-| Qwen3-VL 4B text encoder | `models\clip\Qwen3VL-4B-Instruct-Q4_K_M.gguf` |
+| Qwen3-VL 4B text encoder | `models\text_encoders\Qwen3VL-4B-Instruct-Q4_K_M.gguf` |
 | H3 ClipProj-v3.1 | `models\clip_projections\mmh3-4b-ClipProj-v3.1.safetensors` |
 | LightVAE-Lite INT8 ConvRot video decoder | `models\vae\minimax_h3_lightvae_lite_vae_int8_convrot.safetensors` |
 | H3 FP32 audio decoder | `models\vae\minimax_h3_audio_vae_fp32.safetensors` |
@@ -44,7 +44,7 @@ Use the official Qwen GGUF repository. For this 4 GB GPU setup, start with **Q4_
 
 The GGUF model card provides separate `mmproj` files for image/vision input. This H3 text-conditioning path extracts text hidden states, so the standalone integration currently points to the language-model GGUF; do not download the vision projector unless we later add image conditioning through Qwen.
 
-The Qwen GGUF belongs in `models\\text_encoders`, matching the existing H3 ComfyUI loader. The Qwen file must be compatible with the project's custom `llama-cpp-python` build exposing `llama_get_layer_output`. We still need to verify that exact Qwen3-VL GGUF against the local custom build before the first generation.
+The Qwen GGUF belongs in `models\text_encoders`, matching the existing H3 ComfyUI loader. The Qwen file must be compatible with the project custom `llama-cpp-python` build exposing `llama_get_layer_output`. We still need to verify that exact Qwen3-VL GGUF against the local custom build before the first generation.
 
 ## Setup
 
