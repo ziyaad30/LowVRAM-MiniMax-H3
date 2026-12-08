@@ -221,6 +221,12 @@ def index():
     return render_template_string(PAGE)
 
 
+@app.get("/api/progress")
+def api_progress():
+    with _state_lock:
+        return jsonify(dict(_progress))
+
+
 @app.post("/api/run")
 def run_test():
     if not _lock.acquire(blocking=False):
@@ -279,6 +285,7 @@ def run_test():
             prompt=prompt, width=width, height=height, frames=frames, fps=fps,
             steps=steps, seed=seed, sampler="res_multistep",
             image_path=temp_path,
+            progress_callback=lambda completed, total: _update_progress(completed, total, progress_started),
         )
         with _state_lock:
             _progress.update({"state": "running", "stage": "Decoding video and audio, assembling MP4", "completed": _progress.get("total", 0), "percent": 98, "detail": "Transformer sampling finished"})
@@ -296,6 +303,8 @@ def run_test():
         video_path = Path(result["video_path"]).resolve()
         if not video_path.is_file():
             raise RuntimeError("Generation returned, but the output video was not found.")
+        with _state_lock:
+            _progress.update({"state": "completed", "stage": "Complete", "completed": _progress.get("total", 0), "percent": 100, "detail": "Output video ready", "elapsed_seconds": time.perf_counter() - progress_started})
         return jsonify({
             "diagnostics": diagnostics,
             "video_url": f"/result/{video_path.name}",
