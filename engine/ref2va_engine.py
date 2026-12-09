@@ -370,7 +370,7 @@ class Ref2VAModel(StandaloneH3Model):
         trim_interval_blocks: int = 10,
         keep_hidden_on_cuda: bool = False,
         sparse_video_budget: float = 0.30,
-        lora: H3ComfyTurboLoRA | None = None,
+        lora: H3ComfyTurboLoRA | H3MysticRef2VALoRA | None = None,
         progress_callback: Callable[[int, int], None] | None = None,
     ) -> dict:
         if width <= 0 or height <= 0 or width % 32 or height % 32:
