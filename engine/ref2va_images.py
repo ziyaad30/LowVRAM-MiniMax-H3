@@ -17,35 +17,51 @@ from PIL import Image
 from .h3_native.vae import load_h3_video_vae
 
 
-REFERENCE_SHORT_EDGE_CAP = 2048
+REFERENCE_LONG_EDGE_CAP = 1024
 REFERENCE_MULTIPLE = 32
 REFERENCE_ENCODE_SEED = 42
 REFERENCE_PATCH = (1, 2, 2)
-
-
-def _nearest_multiple(value: float, multiple: int = REFERENCE_MULTIPLE) -> int:
-    return max(multiple, int(round(float(value) / multiple)) * multiple)
 
 
 def resolve_reference_image_size(
     width: int,
     height: int,
     *,
-    short_edge_cap: int = REFERENCE_SHORT_EDGE_CAP,
+    long_edge_cap: int = REFERENCE_LONG_EDGE_CAP,
 ) -> tuple[int, int]:
-    """Official Ref2VA 'max' policy: preserve ratio, never upscale, cap short edge."""
+    """Resize within a long-edge budget while preserving each reference's ratio.
+
+    Dimensions are selected in 32-pixel VAE-compatible increments. The
+    closest achievable aspect ratio wins; ties use the largest pixel area.
+    The image is never upscaled and is never cropped or padded.
+    """
     width, height = int(width), int(height)
     if width < 1 or height < 1:
         raise ValueError("Reference image dimensions must be positive.")
     if width > 4 * height or height > 4 * width:
         raise ValueError("Reference image aspect ratio must be between 1:4 and 4:1.")
-    if short_edge_cap < REFERENCE_MULTIPLE:
-        raise ValueError("Reference short-edge cap is too small.")
-    scale = min(1.0, float(short_edge_cap) / min(width, height))
-    return (
-        _nearest_multiple(width * scale),
-        _nearest_multiple(height * scale),
-    )
+    if long_edge_cap < REFERENCE_MULTIPLE:
+        raise ValueError("Reference long-edge cap is too small.")
+
+    scale = min(1.0, float(long_edge_cap) / max(width, height))
+    max_width = max(REFERENCE_MULTIPLE, (int(width * scale) // REFERENCE_MULTIPLE) * REFERENCE_MULTIPLE)
+    max_height = max(REFERENCE_MULTIPLE, (int(height * scale) // REFERENCE_MULTIPLE) * REFERENCE_MULTIPLE)
+    target_ratio = float(width) / float(height)
+
+    best_size = None
+    best_score = None
+    for candidate_width in range(REFERENCE_MULTIPLE, max_width + 1, REFERENCE_MULTIPLE):
+        for candidate_height in range(REFERENCE_MULTIPLE, max_height + 1, REFERENCE_MULTIPLE):
+            ratio_error = abs((candidate_width / candidate_height) / target_ratio - 1.0)
+            area = candidate_width * candidate_height
+            score = (ratio_error, -area)
+            if best_score is None or score < best_score:
+                best_score = score
+                best_size = (candidate_width, candidate_height)
+
+    if best_size is None:
+        raise ValueError("Reference image is too small for the H3 VAE's 32-pixel alignment.")
+    return best_size
 
 
 def prepare_reference_image(image: Image.Image) -> tuple[Image.Image, dict[str, Any]]:
@@ -70,7 +86,10 @@ def prepare_reference_image(image: Image.Image) -> tuple[Image.Image, dict[str, 
         "source_height": source_height,
         "width": width,
         "height": height,
-        "resize_policy": "magic_kernel_sharp_v2021_max_short_edge_2048_no_upscale_nearest_32",
+        "resize_policy": "magic_kernel_sharp_v2021_max_long_edge_1024_ratio_preserving_32_aligned_no_crop",
+        "max_long_edge": REFERENCE_LONG_EDGE_CAP,
+        "source_aspect_ratio": source_width / source_height,
+        "prepared_aspect_ratio": width / height,
         "resize_kernel": "scalerack_magic_kernel_sharp",
         "resize_version": 2021,
         "cropped": False,
