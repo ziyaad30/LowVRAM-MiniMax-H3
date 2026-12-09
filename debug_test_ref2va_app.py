@@ -18,6 +18,7 @@ from flask import Flask, jsonify, render_template_string, request
 
 from engine.h3_stream_linear import GGUF
 from engine.model import StandaloneH3Model
+from engine.model import StandaloneH3Model
 
 app = Flask(__name__)
 _lock = threading.Lock()
@@ -52,7 +53,7 @@ footer{color:#697589;text-align:center;font-size:10px;margin:20px}
 </main>
 <script>
 const pathEl=document.getElementById('path'),run=document.getElementById('run'),stage=document.getElementById('stage'),out=document.getElementById('result');
-const saved=localStorage.getItem('h3_ref2va_checkpoint_path');pathEl.value=saved||'C:\\\\Users\\\\User\\\\PycharmProjects\\\\pythonProject\\\\models\\\\diffusion_models\\\\minimax_h3_ref2va_pruned-Q3_K.gguf';
+const saved=localStorage.getItem('h3_ref2va_checkpoint_path');pathEl.value=saved||'C:\\Users\\User\\PycharmProjects\\pythonProject\\models\\diffusion_models\\minimax_h3_ref2va_pruned-Q3_K.gguf';
 pathEl.addEventListener('input',()=>localStorage.setItem('h3_ref2va_checkpoint_path',pathEl.value));
 async function refresh(){try{const r=await fetch('/api/state',{cache:'no-store'}),s=await r.json();stage.textContent=s.stage||s.status;if(s.status==='running'){setTimeout(refresh,500);return;}run.disabled=false;if(s.result)out.textContent=JSON.stringify(s.result,null,2);else if(s.error)out.textContent=JSON.stringify({status:'FAILED',error:s.error},null,2);}catch(e){stage.textContent='Status unavailable';}}
 run.onclick=async()=>{const p=pathEl.value.trim();if(!p){out.textContent='Enter the GGUF path.';return;}run.disabled=true;out.textContent='Inspecting GGUF header and tensor inventory…';stage.textContent='Starting';try{const r=await fetch('/api/inspect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:p})});const d=await r.json();if(!r.ok)throw Error(d.error||'Could not start inspection');refresh();}catch(e){run.disabled=false;out.textContent=e.message;stage.textContent='Failed';}};
@@ -167,6 +168,24 @@ def inspect_checkpoint(path_text: str) -> dict:
 def _worker(path: str):
     try:
         result = inspect_checkpoint(path)
+        try:
+            model = StandaloneH3Model(path)
+            try:
+                result["model_load_preflight"] = {
+                    "status": "PASSED",
+                    "loaded_block_descriptors": len(model.blocks),
+                    "checkpoint_tensor_count": model.gguf.tensor_count,
+                    "sampling_executed": False,
+                    "note": "Current FL2VA loader constructed all streamed block descriptors. REF2VA conditioning semantics remain unverified.",
+                }
+            finally:
+                model.close()
+        except Exception as preflight_error:
+            result["model_load_preflight"] = {
+                "status": "FAILED",
+                "error": f"{type(preflight_error).__name__}: {preflight_error}",
+                "sampling_executed": False,
+            }
         with _lock:
             _state.update(status="complete", stage="Inspection complete", result=result, error=None)
     except Exception as exc:
