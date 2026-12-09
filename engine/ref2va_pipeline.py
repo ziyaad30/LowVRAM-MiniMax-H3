@@ -14,7 +14,8 @@ from PIL import Image
 from management.settings import SETTINGS
 from .audio_vae import H3AudioDecoder
 from .h3_comfy_lora import H3ComfyTurboLoRA
-from .h3_mystic_ref2va_lora import H3MysticRef2VALoRA, is_mystic_ref2va_lora
+from .h3_mystic_ref2va_lora import H3MysticRef2VALoRA
+from .h3_ref2va_lora_stack import H3Ref2VALoRAStack
 from .h3_sparse_native.attention import smoke_test as kitchen_smoke_test
 from .media import mux_video_audio
 from .model import GenerationCancelled
@@ -70,8 +71,10 @@ class Ref2VAPipeline:
         fps: float,
         steps: int,
         seed: int,
-        lora_path: str | None = None,
-        lora_strength: float = 1.0,
+        turbo_lora_path: str | None = None,
+        turbo_lora_strength: float = 1.0,
+        mystic_lora_path: str | None = None,
+        mystic_lora_strength: float = 1.0,
         progress_callback: Callable[[int, int], None] | None = None,
         stage_callback: Callable[[str], None] | None = None,
     ) -> dict:
@@ -91,20 +94,31 @@ class Ref2VAPipeline:
         if seed < 0:
             raise ValueError("Seed must be a non-negative integer.")
 
-        lora_path = str(lora_path or "").strip()
-        if lora_path:
-            lora = (
-                H3MysticRef2VALoRA(lora_path, strength=lora_strength)
-                if is_mystic_ref2va_lora(lora_path)
-                else H3ComfyTurboLoRA(lora_path, strength=lora_strength)
-            )
+        turbo_lora_path = str(turbo_lora_path or "").strip()
+        mystic_lora_path = str(mystic_lora_path or "").strip()
+        if not math.isfinite(float(turbo_lora_strength)) or float(turbo_lora_strength) < 0:
+            raise ValueError("Turbo LoRA strength must be finite and nonnegative.")
+        if not math.isfinite(float(mystic_lora_strength)) or float(mystic_lora_strength) < 0:
+            raise ValueError("Mystic LoRA strength must be finite and nonnegative.")
+
+        turbo_lora = (
+            H3ComfyTurboLoRA(turbo_lora_path, strength=turbo_lora_strength)
+            if turbo_lora_path else None
+        )
+        mystic_lora = (
+            H3MysticRef2VALoRA(mystic_lora_path, strength=mystic_lora_strength)
+            if mystic_lora_path else None
+        )
+        lora = H3Ref2VALoRAStack(turbo_lora, mystic_lora) if (turbo_lora or mystic_lora) else None
+        if lora is not None:
             print(
-                f"[REF2VA] LoRA validated; streaming adapter factors into the model: {lora.summary()}",
+                f"[REF2VA] Combined adapters validated: "
+                f"Turbo={turbo_lora.summary() if turbo_lora else 'disabled'}; "
+                f"Mystic={mystic_lora.summary() if mystic_lora else 'disabled'}",
                 flush=True,
             )
         else:
-            lora = None
-            print("[REF2VA] No LoRA configured; running without an adapter.", flush=True)
+            print("[REF2VA] Both LoRAs disabled; running without adapters.", flush=True)
 
         with self._lock:
             if self._active:
