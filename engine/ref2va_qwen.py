@@ -108,3 +108,61 @@ def inspect_ref2va_qwen_support() -> dict[str, Any]:
         "runtime_preflight_required": True,
     })
     return result
+
+
+def run_ref2va_qwen_runtime_preflight() -> dict[str, Any]:
+    """Load Qwen + mmproj on CPU and verify MTMD reports Qwen vision/M-RoPE."""
+    import time
+
+    started = time.perf_counter()
+    model_path = Path(SETTINGS.qwen_model_path).expanduser()
+    mmproj_path = QWEN3VL_MMPROJ_PATH.expanduser()
+    if not model_path.is_file():
+        raise FileNotFoundError(f"Qwen language GGUF not found: {model_path}")
+    if not mmproj_path.is_file():
+        raise FileNotFoundError(f"Qwen vision mmproj not found: {mmproj_path}")
+
+    from llama_cpp import Llama
+    mtmd = importlib.import_module("llama_cpp.mtmd_cpp")
+
+    # CPU-only preflight avoids taking VRAM away from the H3 VAE/transformer.
+    llm = Llama(
+        model_path=str(model_path),
+        n_ctx=512,
+        n_batch=128,
+        n_gpu_layers=0,
+        verbose=False,
+    )
+    mtmd_ctx = None
+    try:
+        params = mtmd.mtmd_context_params_default()
+        params.use_gpu = False
+        params.print_timings = False
+        mtmd_ctx = mtmd.mtmd_init_from_file(
+            str(mmproj_path).encode("utf-8"),
+            llm._model.model,
+            params,
+        )
+        if not mtmd_ctx:
+            raise RuntimeError("mtmd_init_from_file returned NULL for the Qwen mmproj.")
+        vision = bool(mtmd.mtmd_support_vision(mtmd_ctx))
+        mrope = bool(mtmd.mtmd_decode_use_mrope(mtmd_ctx))
+        if not vision:
+            raise RuntimeError("The loaded mmproj does not report vision support.")
+        if not mrope:
+            raise RuntimeError("The loaded Qwen vision context does not report M-RoPE.")
+        return {
+            "status": "LOADED_VISION_MROPE_OK",
+            "language_model": model_path.name,
+            "mmproj": mmproj_path.name,
+            "load_device": "CPU",
+            "vision_supported": vision,
+            "mrope_supported": mrope,
+            "elapsed_seconds": round(time.perf_counter() - started, 2),
+            "hidden_state_capture_tested": False,
+            "note": "Model and mmproj load successfully. Image chunk evaluation and full prompt hidden-state capture are the next test.",
+        }
+    finally:
+        if mtmd_ctx:
+            mtmd.mtmd_free(mtmd_ctx)
+        llm.close()
