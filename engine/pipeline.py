@@ -122,6 +122,10 @@ class H3Pipeline:
             guide_count = int(guide_video_frames.shape[0])
             if guide_frame_index < 0 or guide_frame_index + guide_count > frames:
                 raise ValueError("The synchronized AV guide does not fit inside the target frame range.")
+            print(
+                f"[H3 AV Guide] Encoding {guide_count} video frames at {width}x{height}.",
+                flush=True,
+            )
             guide_encoder = H3ImageConditionEncoder(self.video_vae_path)
             try:
                 guide_video_latent = guide_encoder.encode_video_frames(
@@ -132,6 +136,7 @@ class H3Pipeline:
 
             # Load the CPU audio encoder only after the video encoder has released
             # its checkpoint and CUDA activations.
+            print("[H3 AV Guide] Encoding synchronized 32-kHz stereo audio.", flush=True)
             audio_encoder = H3AudioEncoder(self.audio_vae_path)
             try:
                 expected_audio_tokens = round(guide_count / float(fps) * 40.0)
