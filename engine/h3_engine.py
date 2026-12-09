@@ -838,7 +838,10 @@ class H3InferenceEngine:
                 block.to(device="cpu")
 
             del modulation_table, adaln_indices
-            torch.cuda.synchronize()
+
+            # The block returns its hidden states to CPU before this point,
+            # which already completes the required device-to-host dependency.
+            # An additional global CUDA synchronize here only stalls the loop.
 
             # Report each completed transformer block to ComfyUI. The node's
             # callback also checks the global interrupt flag, so Cancel is
@@ -870,10 +873,11 @@ class H3InferenceEngine:
                 )
 
             completed_in_step = block_index + 1
+            # Keep the memory-report cadence, but do not force Python
+            # collection and empty the CUDA caching allocator every five
+            # blocks. Those flushes discard reusable allocations and make the
+            # next streamed projections allocate them again.
             report_memory = completed_in_step % 5 == 0
-            if report_memory:
-                gc.collect()
-                torch.cuda.empty_cache()
 
             trim_now = self.trim_working_set and (
                 completed_in_step % self.trim_interval_blocks == 0
