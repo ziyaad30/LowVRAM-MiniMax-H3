@@ -287,14 +287,8 @@ def _pipeline_factory() -> H3Pipeline:
 def _run_generation(args: dict) -> None:
     global _active_pipeline
     started = time.perf_counter()
-    pipeline = _pipeline_factory()
-    with _lock:
-        _active_pipeline = pipeline
-        _state.update(
-            state="running", stage="Loading Kitchen INT8 sparse backend",
-            completed=0, total=0, started=started, elapsed_seconds=0.0,
-            result=None, error=None, preflight=None,
-        )
+    pipeline = None
+    image_path = args.get("image_path")
 
     def on_progress(done: int, total: int) -> None:
         with _lock:
@@ -310,8 +304,15 @@ def _run_generation(args: dict) -> None:
                 elapsed_seconds=time.perf_counter() - started,
             )
 
-    image_path = args.get("image_path")
     try:
+        pipeline = _pipeline_factory()
+        with _lock:
+            _active_pipeline = pipeline
+            _state.update(
+                state="running", stage="Loading Kitchen INT8 sparse backend",
+                completed=0, total=0, started=started, elapsed_seconds=0.0,
+                result=None, error=None, preflight=None,
+            )
         pipeline.reset_cancel()
         preflight = smoke_test()
         with _lock:
@@ -383,10 +384,11 @@ def _run_generation(args: dict) -> None:
                 Path(image_path).unlink(missing_ok=True)
             except OSError:
                 pass
-        try:
-            pipeline.close()
-        except Exception:
-            pass
+        if pipeline is not None:
+            try:
+                pipeline.close()
+            except Exception:
+                pass
         with _lock:
             _active_pipeline = None
 
@@ -450,10 +452,11 @@ def run():
             if len(payload) > 20 * 1024 * 1024:
                 raise ValueError("Reference image must be 20 MB or smaller.")
             with Image.open(io.BytesIO(payload)) as check:
-                if check.format not in {"PNG", "JPEG", "WEBP", "BMP"}:
+                image_format = check.format
+                if image_format not in {"PNG", "JPEG", "WEBP", "BMP"}:
                     raise ValueError("Use a PNG, JPEG, WEBP, or BMP reference image.")
                 check.verify()
-            suffix = {"PNG": ".png", "JPEG": ".jpg", "WEBP": ".webp", "BMP": ".bmp"}[Image.open(io.BytesIO(payload)).format]
+            suffix = {"PNG": ".png", "JPEG": ".jpg", "WEBP": ".webp", "BMP": ".bmp"}[image_format]
             image_path = str(_upload_dir / (uuid.uuid4().hex + suffix))
             Path(image_path).write_bytes(payload)
 
