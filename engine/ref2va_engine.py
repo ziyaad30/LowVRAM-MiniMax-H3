@@ -218,7 +218,7 @@ def sample_ref2va(
     video_shift: float,
     audio_shift: float,
     progress_callback=None,
-    sampler: str = "res_multistep",
+    sampler: str = "euler",
 ):
     """Task-labelled H3 joint sampler; preserves the validated FL2VA math."""
     if sampler not in ("euler", "res_multistep"):
