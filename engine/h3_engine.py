@@ -557,8 +557,8 @@ class H3InferenceEngine:
 
         self.adaln = StreamingAdaLN(gguf, row_tile=512)
 
-        # These projections are CPU-streamed. Only one transformer block's
-        # working activations are moved to CUDA at a time.
+        # Projection matrices remain CPU-streamed. The default path also
+        # keeps hidden states on CPU; the diagnostic can opt into CUDA residency.
         self.video_projection = H3PatchProjection(
             gguf, "video", row_tile=CPU_ROW_TILE, token_tile=TOKEN_TILE
         )
@@ -833,8 +833,8 @@ class H3InferenceEngine:
                     )
                     block.lora.print_diagnostics = block.print_internal_diagnostics
 
-                # hidden stays in CPU RAM between blocks. The active block
-                # computes on CUDA and returns its output to CPU.
+                # The active block computes on CUDA and returns hidden states
+                # to their original device (CPU baseline or CUDA-resident test).
                 hidden = block(
                     hidden,
                     modulation_table,
@@ -850,9 +850,10 @@ class H3InferenceEngine:
 
             del modulation_table, adaln_indices
 
-            # The block returns its hidden states to CPU before this point,
-            # which already completes the required device-to-host dependency.
-            # An additional global CUDA synchronize here only stalls the loop.
+            # The block returns hidden states to their original device before
+            # this point. An additional global CUDA synchronize here only stalls
+            # the loop; the CPU baseline's device-to-host copy already provides
+            # the required dependency.
 
             # Report each completed transformer block to ComfyUI. The node's
             # callback also checks the global interrupt flag, so Cancel is
