@@ -136,9 +136,11 @@ class H3Pipeline:
             guide_count = int(guide_video_frames.shape[0])
             if guide_frame_index < 0 or guide_frame_index + guide_count > frames:
                 raise ValueError("The synchronized AV guide does not fit inside the target frame range.")
-            guide_encoder = H3ImageConditionEncoder(self.video_vae_path)
-            audio_encoder = H3AudioEncoder(self.audio_vae_path)
+            guide_encoder = None
+            audio_encoder = None
             try:
+                guide_encoder = H3ImageConditionEncoder(self.video_vae_path)
+                audio_encoder = H3AudioEncoder(self.audio_vae_path)
                 guide_video_latent = guide_encoder.encode_video_frames(
                     guide_video_frames, width, height
                 )
@@ -147,8 +149,18 @@ class H3Pipeline:
                     guide_audio_path, expected_tokens=expected_audio_tokens
                 )
             finally:
-                guide_encoder.close()
-                audio_encoder.close()
+                if guide_encoder is not None:
+                    guide_encoder.close()
+                if audio_encoder is not None:
+                    audio_encoder.close()
+            target_audio_tokens = round(frames / float(fps) * 40.0)
+            max_guide_audio_tokens = int(
+                np.floor(target_audio_tokens - (5.0 / 3.0) * guide_frame_index * (24.0 / float(fps)))
+            )
+            if max_guide_audio_tokens < 1:
+                raise ValueError("The AV guide starts beyond the target audio timeline.")
+            if guide_audio_latent.shape[-1] > max_guide_audio_tokens:
+                guide_audio_latent = guide_audio_latent[..., :max_guide_audio_tokens].contiguous()
             keyframes.append({
                 "latent": guide_video_latent,
                 "audio_latent": guide_audio_latent,
