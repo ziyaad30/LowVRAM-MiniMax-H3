@@ -331,8 +331,10 @@ def _triton_streamed_attention(q, k, v, query_chunk=32, key_chunk=64):
         raise RuntimeError("Triton attention requires CUDA tensors")
     if query_chunk < 1 or key_chunk < 1:
         raise ValueError("Attention chunk sizes must be positive")
-    # Keep the diagnostic kernel's tiles conservative for 4 GB GPUs.
-    block_m, block_n = 32, 64
+    # GTX 1650 (sm75) has a 64 KB shared-memory limit per block.
+    # Small tiles plus a single pipeline stage avoid oversized dot-product
+    # staging allocations while retaining full K/V context.
+    block_m, block_n = 16, 32
 
     @triton.jit
     def _kernel(Q, K, V, O, S: tl.constexpr,
@@ -376,6 +378,7 @@ def _triton_streamed_attention(q, k, v, query_chunk=32, key_chunk=64):
         q.stride(0), q.stride(1),
         block_m, block_n, 128,
         num_warps=4,
+        num_stages=1,
     )
     return output
 
