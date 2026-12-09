@@ -402,9 +402,15 @@ def _run_job(args: dict) -> None:
             pipeline.cancel()
 
         _set_state(stage=f"Encoding {prepared['guide_frames']} synchronized video/audio frames")
+        sampling_started = None
         def on_progress(done: int, total: int):
-            elapsed = time.perf_counter() - started
-            eta = elapsed / done * (total - done) if done > 0 and total > done else 0.0
+            nonlocal sampling_started
+            now = time.perf_counter()
+            if sampling_started is None:
+                sampling_started = now
+            elapsed = now - started
+            sampling_elapsed = now - sampling_started
+            eta = sampling_elapsed / done * (total - done) if done > 0 and total > done else 0.0
             _set_state(
                 stage="FL2VA Turbo transformer sampling",
                 completed=int(done), total=int(total),
