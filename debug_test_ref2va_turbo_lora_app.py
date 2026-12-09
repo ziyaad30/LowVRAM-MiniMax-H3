@@ -100,7 +100,7 @@ def inspect_checkpoint() -> dict:
 
         non_lora = [key for key in keys if not key.endswith((A_SUFFIX, B_SUFFIX)) and not key.endswith(".alpha")]
         return {
-            "status": "PASS" if a_keys and b_keys and not missing_a and not missing_b and not shape_errors else "INSPECTED_WITH_WARNINGS",
+            "status": "PASS" if a_keys and b_keys and not missing_a and not missing_b and not shape_errors and "unknown" not in targets and set(targets) == set(TARGET_SHAPES) else "INSPECTED_WITH_WARNINGS",
             "file": str(LORA_PATH),
             "file_size_gib": round(LORA_PATH.stat().st_size / (1024 ** 3), 3),
             "metadata": metadata,
