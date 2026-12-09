@@ -80,6 +80,17 @@ def inject_t8_test_controls(response):
 </div>
 """
     html = html.replace('<div class="generation-actions">', controls + '\n<div class="generation-actions">', 1)
+    image_preview = """
+<div id="t8-reference-preview-wrap" hidden style="margin-top:10px;display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap">
+  <img id="t8-reference-preview" alt="Selected reference image preview" style="display:block;max-width:260px;max-height:180px;object-fit:contain;border:1px solid #475569;border-radius:8px">
+  <button id="t8-remove-reference" type="button" class="cancel-button" style="align-self:flex-start">Remove image</button>
+</div>
+"""
+    html = html.replace(
+        '<small id="image-note" class="helper-text">No image selected · Text-to-video mode</small>',
+        '<small id="image-note" class="helper-text">No image selected · Text-to-video mode</small>' + image_preview,
+        1,
+    )
     cache_panel = """
 <div class="log-heading" style="margin-top:14px">T8 CACHE TELEMETRY</div>
 <div id="t8-cache-telemetry" class="config-status">Waiting for generation…</div>
@@ -127,6 +138,34 @@ def inject_t8_test_controls(response):
         " · Cached tail " + d.cached_tail_mib + " MiB · Last decision " + d.last_decision;
     } catch (_) {}
   }
+  const referenceInput = document.getElementById("image");
+  const referenceNote = document.getElementById("image-note");
+  const referenceWrap = document.getElementById("t8-reference-preview-wrap");
+  const referencePreview = document.getElementById("t8-reference-preview");
+  const removeReference = document.getElementById("t8-remove-reference");
+  let referencePreviewUrl = null;
+  function clearReferenceImage() {
+    if (referencePreviewUrl) URL.revokeObjectURL(referencePreviewUrl);
+    referencePreviewUrl = null;
+    if (referenceInput) referenceInput.value = "";
+    if (referencePreview) referencePreview.removeAttribute("src");
+    if (referenceWrap) referenceWrap.hidden = true;
+    if (referenceNote) referenceNote.textContent = "No image selected · Text-to-video mode";
+  }
+  referenceInput?.addEventListener("change", () => {
+    if (referencePreviewUrl) URL.revokeObjectURL(referencePreviewUrl);
+    referencePreviewUrl = null;
+    const file = referenceInput.files && referenceInput.files[0];
+    if (!file) {
+      clearReferenceImage();
+      return;
+    }
+    referencePreviewUrl = URL.createObjectURL(file);
+    referencePreview.src = referencePreviewUrl;
+    referenceWrap.hidden = false;
+    referenceNote.textContent = file.name + " · Image-to-video mode";
+  });
+  removeReference?.addEventListener("click", clearReferenceImage);
   updateT8();
   setInterval(updateT8, 1000);
 })();
