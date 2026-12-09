@@ -1,0 +1,173 @@
+"""MiniMax H3 REF2VA checkpoint investigation tool.
+
+This is deliberately a checkpoint-only first stage. The current standalone
+engine is FL2VA-specific; this tool fingerprints a candidate GGUF and reports
+whether it matches that known contract. It does not pretend that an FL2VA
+match proves REF2VA compatibility.
+Run: python debug_test_ref2va_app.py
+"""
+from __future__ import annotations
+
+import json
+import re
+import threading
+from collections import Counter
+from pathlib import Path
+
+from flask import Flask, jsonify, render_template_string, request
+
+from engine.h3_stream_linear import GGUF
+
+app = Flask(__name__)
+_lock = threading.Lock()
+_state = {"status": "idle", "stage": "Ready", "result": None, "error": None}
+
+PAGE = r"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>H3 · REF2VA Checkpoint Test</title>
+<style>
+:root{color-scheme:dark;--bg:#090c12;--panel:#121925;--line:#293548;--text:#edf2fa;--muted:#8996aa;--pink:#ee69b5;--green:#70d9a8}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 80% 0,#302039 0,transparent 34%),var(--bg);color:var(--text);font:14px/1.5 "Segoe UI",Arial,sans-serif}
+main{max-width:940px;margin:48px auto;padding:0 20px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:24px;margin-bottom:16px}
+header{display:flex;align-items:center;gap:13px;margin-bottom:24px}.logo{width:44px;height:44px;border-radius:12px;background:#292039;border:1px solid #69456b;color:#ff9bd0;display:grid;place-items:center;font-weight:900;font-size:18px}
+h1{font-size:21px;margin:0}h2{font-size:13px;margin:0 0 12px;letter-spacing:.8px}.muted{color:var(--muted);font-size:12px}
+.notice{padding:12px 14px;border:1px solid #5a4930;background:#211b12;color:#e6c995;border-radius:10px;margin:15px 0;font-size:12px}
+label{display:block;color:#b8c3d4;font-size:10px;font-weight:800;letter-spacing:.8px;margin:15px 0 6px}
+input{width:100%;background:#090e16;border:1px solid #344258;color:var(--text);border-radius:9px;padding:12px;font:13px Consolas,monospace}
+button{margin-top:15px;background:linear-gradient(100deg,#dc559f,#f18ac4);color:#240d1c;border:0;border-radius:9px;padding:12px 18px;font-weight:900;cursor:pointer}
+button:disabled{opacity:.45;cursor:wait}.stage{color:var(--pink);font-size:12px;margin-left:12px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#080d14;border:1px solid #273346;border-radius:10px;padding:15px;font:12px/1.55 Consolas,monospace;color:#dce5f2;min-height:90px}
+footer{color:#697589;text-align:center;font-size:10px;margin:20px}
+</style></head><body><main>
+<header><div class="logo">H3</div><div><h1>REF2VA · Checkpoint investigation</h1><div class="muted">Stage 1 · GGUF fingerprint and architecture gate</div></div></header>
+<section class="panel">
+<h2>CHECKPOINT</h2><div class="muted">Enter the full path to the REF2VA GGUF. This test opens it read-only and inspects its tensor inventory; it does not load the model onto CUDA or generate anything.</div>
+<div class="notice"><b>Important:</b> the current branch's sampler is FL2VA-specific. A passing FL2VA tensor signature is not proof of REF2VA support. This first test establishes what the candidate checkpoint actually contains before any LoRA or generation work.</div>
+<label for="path">GGUF FILE PATH</label><input id="path" spellcheck="false" placeholder="C:\\...\\checkpoint.gguf">
+<button id="run">INSPECT CHECKPOINT</button><span class="stage" id="stage">Ready</span>
+</section>
+<section class="panel"><h2>COMPACT TEST RESULT</h2><pre id="result">No checkpoint inspected yet.</pre></section>
+<footer>Separate diagnostic · does not modify proto_app.py or production files · no intermediate tensor/latent files</footer>
+</main>
+<script>
+const pathEl=document.getElementById('path'),run=document.getElementById('run'),stage=document.getElementById('stage'),out=document.getElementById('result');
+const saved=localStorage.getItem('h3_ref2va_checkpoint_path');if(saved)pathEl.value=saved;
+pathEl.addEventListener('input',()=>localStorage.setItem('h3_ref2va_checkpoint_path',pathEl.value));
+async function refresh(){try{const r=await fetch('/api/state',{cache:'no-store'}),s=await r.json();stage.textContent=s.stage||s.status;if(s.status==='running'){setTimeout(refresh,500);return;}run.disabled=false;if(s.result)out.textContent=JSON.stringify(s.result,null,2);else if(s.error)out.textContent=JSON.stringify({status:'FAILED',error:s.error},null,2);}catch(e){stage.textContent='Status unavailable';}}
+run.onclick=async()=>{const p=pathEl.value.trim();if(!p){out.textContent='Enter the GGUF path.';return;}run.disabled=true;out.textContent='Inspecting GGUF header and tensor inventory…';stage.textContent='Starting';try{const r=await fetch('/api/inspect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:p})});const d=await r.json();if(!r.ok)throw Error(d.error||'Could not start inspection');refresh();}catch(e){run.disabled=false;out.textContent=e.message;stage.textContent='Failed';}};
+</script></body></html>"""
+
+
+def inspect_checkpoint(path_text: str) -> dict:
+    path = Path(path_text).expanduser()
+    if not path.is_file():
+        raise FileNotFoundError(f"GGUF file not found: {path}")
+    if path.suffix.lower() != ".gguf":
+        raise ValueError("Select a .gguf checkpoint.")
+    size = path.stat().st_size
+    gguf = GGUF(str(path))
+    try:
+        tensors = gguf.tensors
+        type_counts = Counter(str(t.ggml_type) for t in tensors.values())
+        block_ids = set()
+        for name in tensors:
+            match = re.match(r"(?:blocks|transformer_blocks)\.(\d+)\.", name)
+            if match:
+                block_ids.add(int(match.group(1)))
+        names = set(tensors)
+        fl2va_markers = {
+            "adaln_t_table", "rope.inv_freq", "condition_proj.weight",
+            "video_patch_proj.weight", "audio_patch_proj.weight",
+            "final_layer.video_out.weight", "final_layer.audio_out.weight",
+        }
+        marker_hits = sorted(names & fl2va_markers)
+        required = [
+            "adaln_t_table", "rope.inv_freq", "condition_proj.weight",
+            "condition_proj.bias", "token_refiner.final_norm.weight",
+            "video_patch_proj.weight", "video_patch_proj.bias",
+            "audio_patch_proj.weight", "audio_patch_proj.bias",
+            "final_layer.norm.weight", "final_layer.adaln_proj.linear.weight",
+            "final_layer.adaln_proj.linear.bias", "final_layer.video_out.weight",
+            "final_layer.video_out.bias", "final_layer.audio_out.weight",
+            "final_layer.audio_out.bias",
+        ]
+        missing_global = [name for name in required if name not in names]
+        block_prefix = "blocks."
+        block_required = ("norm1.weight", "norm2.weight", "attn.q_norm.weight",
+                          "attn.k_norm.weight", "attn.qkv_proj.weight",
+                          "attn.out_proj.weight", "mlp.fc1.weight", "mlp.fc2.weight",
+                          "adaln_proj.linear.weight", "adaln_proj.linear.bias")
+        missing_blocks = 0
+        if block_ids:
+            for idx in range(max(block_ids) + 1):
+                prefix = f"{block_prefix}{idx}."
+                if any(prefix + suffix not in names for suffix in block_required):
+                    missing_blocks += 1
+        fl2va_contract = not missing_global and block_ids == set(range(50)) and missing_blocks == 0
+        ref_terms = [n for n in names if any(k in n.lower() for k in ("ref", "reference", "image", "condition"))]
+        return {
+            "status": "INSPECTED",
+            "file": path.name,
+            "size_gb": round(size / (1024 ** 3), 3),
+            "gguf_version": gguf.version,
+            "tensor_count": gguf.tensor_count,
+            "metadata_count": gguf.metadata_count,
+            "tensor_types": dict(sorted(type_counts.items())),
+            "detected_block_count": len(block_ids),
+            "block_index_range": [min(block_ids), max(block_ids)] if block_ids else None,
+            "fl2va_signature": {
+                "matches_current_engine_contract": fl2va_contract,
+                "global_required_tensors_missing": len(missing_global),
+                "incomplete_blocks": missing_blocks,
+                "signature_markers_found": marker_hits,
+                "missing_global_preview": missing_global[:8],
+            },
+            "reference_related_tensor_names": ref_terms[:12],
+            "ref2va_verdict": "NOT_CLASSIFIED",
+            "next_step": "Review this fingerprint and establish the REF2VA-specific architecture before loading LoRAs or attempting inference.",
+            "note": "The current engine's known contract is FL2VA. This inspection does not certify REF2VA compatibility.",
+        }
+    finally:
+        gguf.close()
+
+
+def _worker(path: str):
+    try:
+        result = inspect_checkpoint(path)
+        with _lock:
+            _state.update(status="complete", stage="Inspection complete", result=result, error=None)
+    except Exception as exc:
+        with _lock:
+            _state.update(status="error", stage="Inspection failed", result=None,
+                          error=f"{type(exc).__name__}: {exc}")
+
+
+@app.get("/")
+def index():
+    return render_template_string(PAGE)
+
+
+@app.get("/api/state")
+def state():
+    with _lock:
+        return jsonify(dict(_state))
+
+
+@app.post("/api/inspect")
+def inspect():
+    data = request.get_json(silent=True) or {}
+    path = str(data.get("path", "")).strip()
+    if not path:
+        return jsonify({"error": "GGUF path is required."}), 400
+    with _lock:
+        if _state["status"] == "running":
+            return jsonify({"error": "An inspection is already running."}), 409
+        _state.update(status="running", stage="Reading GGUF tensor inventory",
+                      result=None, error=None)
+    threading.Thread(target=_worker, args=(path,), daemon=True,
+                     name="h3-ref2va-checkpoint-inspection").start()
+    return jsonify({"status": "running"}), 202
+
+
+if __name__ == "__main__":
+    app.run(host="127.0.0.1", port=7867, debug=False, threaded=True)
