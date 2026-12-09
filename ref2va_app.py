@@ -172,9 +172,9 @@ def _run_generation(args: dict) -> None:
 
     try:
         if args["lora_path"]:
-            print(f"[REF2VA] Turbo LoRA requested: {args['lora_path']} (strength={args['lora_strength']:g})", flush=True)
+            print(f"[REF2VA] LoRA requested: {args['lora_path']} (strength={args['lora_strength']:g})", flush=True)
         else:
-            print("[REF2VA] Turbo LoRA disabled.", flush=True)
+            print("[REF2VA] LoRA disabled.", flush=True)
         pipeline.reset_cancel()
         result = pipeline.generate(
             prompt=args["prompt"],
