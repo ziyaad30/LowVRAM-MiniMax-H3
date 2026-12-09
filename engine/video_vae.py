@@ -244,18 +244,26 @@ class H3ImageConditionEncoder:
 
         pixels = torch.from_numpy(array).to(torch.float32).div_(255.0)
         del array
-        # [T,H,W,C] -> [1,C,T,H,W], matching ComfyUI's video VAE input convention.
-        x = pixels[..., :3].movedim(-1, 1).movedim(1, 0).unsqueeze(0)
+        # Keep the complete source clip in system RAM. Only the current native
+        # 17-frame temporal window is transferred to CUDA; no spatial tiling or
+        # spatial crop is performed.
+        x = pixels.movedim(-1, 1).movedim(1, 0).unsqueeze(0)
         del pixels
         x = x.mul(2.0).sub_(1.0)
         device = torch.device("cuda:0")
+        previous_deterministic = torch.backends.cudnn.deterministic
+        previous_benchmark = torch.backends.cudnn.benchmark
+        moments = []
         try:
             self.model.encoder.to(device)
             self.model.quant_conv.to(device)
-            x = x.to(device=device, dtype=self.model.compute_dtype)
-            x = ((x + 1.0) * 0.5 - self.model.pixel_mean.to(x)) / self.model.pixel_std.to(x)
 
-            moments = []
+            # cuDNN's fastest 3D-convolution heuristic can request an enormous
+            # temporary workspace for full-grid 512px video. The deterministic
+            # algorithm selection avoids that unbounded workspace on 4GB GPUs.
+            torch.backends.cudnn.deterministic = True
+            torch.backends.cudnn.benchmark = False
+
             clip_length = int(self.model.clip_length)
             total_clips = (frame_count + clip_length - 1) // clip_length
             for clip_index, start in enumerate(range(0, frame_count, clip_length), start=1):
@@ -263,17 +271,27 @@ class H3ImageConditionEncoder:
                     f"[H3 AV Guide] Video-VAE temporal chunk {clip_index}/{total_clips}",
                     flush=True,
                 )
-                clip = x[:, :, start:start + clip_length]
+                clip = x[:, :, start:start + clip_length].to(
+                    device=device, dtype=self.model.compute_dtype
+                )
                 short = clip_length - clip.shape[2]
                 if short > 0:
                     clip = torch.cat(
                         (clip, clip[:, :, -1:].expand(-1, -1, short, -1, -1)),
                         dim=2,
                     )
-                # Direct _encode_moments is a full-grid pass; never call _tiled_moments.
-                moments.append(self.model._encode_moments(clip))
-                del clip
-            posterior = torch.cat(moments, dim=2).float()
+                clip = ((clip + 1.0) * 0.5 - self.model.pixel_mean.to(clip)) / self.model.pixel_std.to(clip)
+
+                # Full-resolution/full-grid encode: temporal chunks only.
+                # Move each posterior chunk back to CPU immediately so CUDA
+                # activations/workspace are released before the next window.
+                moment = self.model._encode_moments(clip)
+                moments.append(moment.detach().to(device="cpu", dtype=torch.float32).contiguous())
+                del clip, moment
+                gc.collect()
+                torch.cuda.empty_cache()
+
+            posterior = torch.cat(moments, dim=2)
             del moments
             if self.model.token_drop:
                 posterior = posterior[:, :, :-int(self.model.token_drop)]
@@ -284,6 +302,8 @@ class H3ImageConditionEncoder:
             latent = latent.detach().to(device="cpu", dtype=torch.float32).contiguous()
             del posterior, mean
         finally:
+            torch.backends.cudnn.deterministic = previous_deterministic
+            torch.backends.cudnn.benchmark = previous_benchmark
             self.model.encoder.to("cpu")
             self.model.quant_conv.to("cpu")
             del x
