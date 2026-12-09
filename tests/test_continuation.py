@@ -29,7 +29,7 @@ def test_plan_windows_keeps_video_audio_boundaries_synchronized():
 
 
 def test_initial_prefix_is_hidden_overlap_of_first_window():
-    windows = plan_continuation_windows(163, 141, 22, first_overlap=22, origin=119)
+    windows = plan_continuation_windows(141, 141, 22, first_overlap=22, origin=119)
     assert windows[0] == ContinuationWindow(119, 260, 22)
     assert windows[0].audio_start == 198
     assert windows[0].audio_end == 433
