@@ -171,6 +171,10 @@ def _run_generation(args: dict) -> None:
             _state["elapsed_seconds"] = time.perf_counter() - started
 
     try:
+        if args["lora_path"]:
+            print(f"[REF2VA] Turbo LoRA requested: {args['lora_path']} (strength={args['lora_strength']:g})", flush=True)
+        else:
+            print("[REF2VA] Turbo LoRA disabled.", flush=True)
         pipeline.reset_cancel()
         result = pipeline.generate(
             prompt=args["prompt"],
