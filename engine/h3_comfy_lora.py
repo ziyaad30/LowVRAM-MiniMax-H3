@@ -124,6 +124,8 @@ class H3ComfyTurboLoRA:
     @torch.inference_mode()
     def load_block(self, scope: str, index: int, device: str | torch.device):
         prefix = self._prefix(scope, index)
+        if index == 0:
+            print(f"[H3 Turbo LoRA] Loading {scope} adapter factors onto {device} (block 0).", flush=True)
         pairs = {}
         scales = {}
         device = torch.device(device)
