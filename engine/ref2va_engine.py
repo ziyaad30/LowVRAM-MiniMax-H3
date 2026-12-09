@@ -23,8 +23,16 @@ from .h3_engine import (
     KEY_CHUNK,
     VISUAL_COND_TIMESTEP,
     H3InferenceEngine,
-    sample as run_h3_sampling,
+    _h3_simple_sigmas,
+    _h3_res_multistep_update,
+    patchify_video,
+    unpatchify_video,
+    pack_audio,
+    unpack_audio,
+    time_shift_sigma,
+    require,
 )
+from .h3_scheduler import H3FlowScheduler
 from .h3_stream_linear import GGUF
 from .h3_transformer_ops import H3TransformerBlock
 from .memory import cuda_memory_snapshot, host_memory_snapshot
@@ -197,6 +205,145 @@ class Ref2VAInferenceEngine(H3InferenceEngine):
         )
 
 
+@torch.inference_mode()
+def sample_ref2va(
+    engine: Ref2VAInferenceEngine,
+    *,
+    latent_t: int,
+    latent_h: int,
+    latent_w: int,
+    audio_t: int,
+    steps: int,
+    seed: int,
+    video_shift: float,
+    audio_shift: float,
+    progress_callback=None,
+    sampler: str = "res_multistep",
+):
+    """Task-labelled H3 joint sampler; preserves the validated FL2VA math."""
+    if sampler not in ("euler", "res_multistep"):
+        raise ValueError(f"Unsupported H3 sampler: {sampler!r}")
+    if steps < 1:
+        raise ValueError("At least one denoising evaluation is required.")
+
+    if sampler == "res_multistep":
+        video_sigmas = _h3_simple_sigmas(video_shift, steps)
+        audio_model_sigmas = time_shift_sigma(
+            video_sigmas[:-1].numpy(), video_shift, audio_shift
+        )
+        audio_sigmas = torch.cat((
+            torch.from_numpy(np.asarray(audio_model_sigmas, dtype=np.float32)),
+            torch.zeros(1, dtype=torch.float32),
+        ))
+        video_timesteps = 1.0 - video_sigmas[:-1]
+        audio_timesteps = 1.0 - audio_sigmas[:-1]
+    else:
+        video_scheduler = H3FlowScheduler(shift=video_shift)
+        audio_scheduler = H3FlowScheduler(shift=audio_shift)
+        video_scheduler.set_timesteps(steps + 1, device="cpu")
+        audio_scheduler.set_timesteps(steps + 1, device="cpu")
+        video_sigmas, audio_sigmas = video_scheduler.sigmas, audio_scheduler.sigmas
+        video_timesteps, audio_timesteps = video_scheduler.timesteps, audio_scheduler.timesteps
+
+    require(video_sigmas.numel() == steps + 1, "REF2VA video schedule count mismatch")
+    require(audio_sigmas.numel() == steps + 1, "REF2VA audio schedule count mismatch")
+    generator = torch.Generator(device="cpu").manual_seed(int(seed))
+    video_latent = torch.randn(
+        (1, 24, latent_t, latent_h, latent_w), generator=generator,
+        dtype=torch.float32, device="cpu",
+    )
+    audio_latent = torch.randn(
+        (1, 32, 2, audio_t), generator=generator,
+        dtype=torch.float32, device="cpu",
+    )
+
+    video_roundtrip = unpatchify_video(
+        patchify_video(video_latent), latent_t, latent_h // 2, latent_w // 2
+    )
+    audio_roundtrip = unpack_audio(pack_audio(audio_latent))
+    require((video_roundtrip - video_latent).abs().max().item() == 0.0,
+            "REF2VA video patchify round-trip failed")
+    require((audio_roundtrip - audio_latent).abs().max().item() == 0.0,
+            "REF2VA audio pack round-trip failed")
+    require(bool(torch.all(video_sigmas[:-1] > video_sigmas[1:]).item()),
+            "REF2VA video sigma schedule is not descending")
+    require(bool(torch.all(audio_sigmas[:-1] > audio_sigmas[1:]).item()),
+            "REF2VA audio sigma schedule is not descending")
+    require(float(video_sigmas[-1]) == 0.0 and float(audio_sigmas[-1]) == 0.0,
+            "REF2VA sigma schedules must terminate at zero")
+
+    old_video_denoised = None
+    old_audio_denoised = None
+    audio_carried = None
+    audio_scale = float(video_shift) / float(audio_shift)
+    started = time.perf_counter()
+    print("\\n========== JOINT H3 REF2VA DENOISING ==========", flush=True)
+    print(f"Evaluations: {steps} · seed: {seed} · sampler: {sampler}", flush=True)
+
+    for index in range(steps):
+        sigma_video = float(video_sigmas[index].item())
+        sigma_audio = float(audio_sigmas[index].item())
+        mapped_audio_sigma = time_shift_sigma(sigma_video, video_shift, audio_shift)
+        require(abs(float(mapped_audio_sigma) - sigma_audio) < 1e-6,
+                "REF2VA video/audio sigma schedules do not match")
+        video_prediction, audio_prediction = engine.forward(
+            video_latent=video_latent,
+            audio_latent=audio_latent,
+            sigma_video=sigma_video,
+            sigma_audio=sigma_audio,
+            step_index=index + 1,
+            total_steps=steps,
+            progress_callback=progress_callback,
+        )
+
+        if sampler == "euler":
+            video_latent = video_scheduler.step(
+                video_prediction, video_timesteps[index], video_latent
+            ).prev_sample
+            audio_latent = audio_scheduler.step(
+                audio_prediction, audio_timesteps[index], audio_latent
+            ).prev_sample
+        else:
+            sigma_v, sigma_a = video_sigmas[index], audio_sigmas[index]
+            x_video = video_latent.float()
+            video_denoised = x_video + video_prediction.float() * sigma_v
+            video_latent = _h3_res_multistep_update(
+                x_video, video_denoised, old_video_denoised, video_sigmas, index
+            ).to(video_latent.dtype)
+            old_video_denoised = video_denoised
+
+            x_audio = audio_latent.float()
+            if audio_carried is None or index == 0 or audio_carried.shape != x_audio.shape:
+                audio_carried = x_audio * (sigma_v / sigma_a)
+            dy = (1.0 - audio_scale) * x_audio + (
+                1.0 + (audio_scale - 1.0) * sigma_a
+            ) * audio_prediction.float().neg()
+            audio_denoised = audio_carried - dy * sigma_v
+            audio_next_carried = _h3_res_multistep_update(
+                audio_carried, audio_denoised, old_audio_denoised, video_sigmas, index
+            )
+            old_audio_denoised = audio_denoised
+            sigma_v_next, sigma_a_next = video_sigmas[index + 1], audio_sigmas[index + 1]
+            if float(sigma_v_next) == 0.0:
+                audio_latent = (audio_next_carried / audio_scale).to(audio_latent.dtype)
+            else:
+                audio_latent = (
+                    audio_next_carried * (sigma_a_next / sigma_v_next)
+                ).to(audio_latent.dtype)
+            audio_carried = audio_next_carried
+
+        require(bool(torch.isfinite(video_latent).all().item()),
+                f"REF2VA video latent became non-finite at step {index + 1}")
+        require(bool(torch.isfinite(audio_latent).all().item()),
+                f"REF2VA audio latent became non-finite at step {index + 1}")
+        del video_prediction, audio_prediction
+        gc.collect()
+
+    elapsed = time.perf_counter() - started
+    print(f"REF2VA joint denoising elapsed: {elapsed:.2f}s", flush=True)
+    return video_latent, audio_latent, elapsed
+
+
 class Ref2VAModel(StandaloneH3Model):
     """REF2VA checkpoint lifecycle; FL2VA app and pipeline remain untouched."""
 
@@ -283,7 +430,7 @@ class Ref2VAModel(StandaloneH3Model):
                 sparse_video_budget=float(sparse_video_budget),
             )
             cuda_memory_snapshot(reset_peak=True)
-            video_latent, audio_latent, elapsed, _, _ = run_h3_sampling(
+            video_latent, audio_latent, elapsed = sample_ref2va(
                 engine=engine,
                 latent_t=latent_t,
                 latent_h=latent_h,
