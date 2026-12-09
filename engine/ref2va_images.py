@@ -84,6 +84,145 @@ def patchify_reference_latent(
     return rows.reshape(-1, channels * pt * ph * pw).contiguous()
 
 
+
+def _spatial_axis(dim: int, patch: int, sqrt_area: float) -> torch.Tensor:
+    ratio = dim / sqrt_area
+    left = (1.0 - ratio) / 2.0
+    values = np.linspace(left, left + ratio, dim // patch, endpoint=False) * 32.0
+    return torch.from_numpy(values).to(torch.float64)
+
+
+def _reference_frame_grid(
+    latent_height: int, latent_width: int, patch_h: int, patch_w: int
+) -> tuple[torch.Tensor, torch.Tensor]:
+    sqrt_area = float(np.sqrt(latent_height * latent_width))
+    h_axis = _spatial_axis(latent_height, patch_h, sqrt_area)
+    w_axis = _spatial_axis(latent_width, patch_w, sqrt_area)
+    grids = torch.meshgrid(h_axis, w_axis, indexing="ij")
+    return torch.stack([item.reshape(-1) for item in grids], dim=-1), w_axis
+
+
+def _target_temporal_grid(num_frames: int, origin: float) -> torch.Tensor:
+    pattern = (1, 4, 4, 4, 4)
+    spans = torch.tensor(
+        [(5.0 / 3.0) * pattern[index % len(pattern)] for index in range(num_frames)],
+        dtype=torch.float64,
+    )
+    return origin + torch.cat([torch.zeros(1, dtype=torch.float64), spans[:-1].cumsum(0)])
+
+
+def build_ref2va_image_layout(
+    text_token_tags: torch.Tensor,
+    reference_latent_shapes: list[tuple[int, ...]],
+    *,
+    target_latent_frames: int,
+    target_latent_height: int,
+    target_latent_width: int,
+    target_audio_latents: int,
+    patch_size: tuple[int, int, int] = REFERENCE_PATCH,
+    audio_channels: int = 2,
+    audio_tag: int = 2,
+    video_tag: int = 0,
+) -> dict[str, torch.Tensor | int | list[tuple[int, int]]]:
+    """Build the image-only REF2VA layout: text, image refs, target audio, target video.
+
+    text_token_tags must already include Qwen3-VL vision-block rows tagged
+    as video. Returned tensors are CPU-resident; position_ids are fp64.
+    """
+    if text_token_tags.ndim != 1 or text_token_tags.numel() < 1:
+        raise ValueError("Qwen text_token_tags must be a non-empty 1-D tensor.")
+    if len(reference_latent_shapes) < 1 or len(reference_latent_shapes) > 9:
+        raise ValueError("REF2VA requires between 1 and 9 image-reference latents.")
+    pt, ph, pw = (int(value) for value in patch_size)
+    if (pt, ph, pw) != REFERENCE_PATCH:
+        raise ValueError(f"REF2VA checkpoint patch size must be {REFERENCE_PATCH}.")
+    if min(target_latent_frames, target_latent_height, target_latent_width, target_audio_latents) < 1:
+        raise ValueError("Target latent dimensions and audio length must be positive.")
+    if audio_channels != 2:
+        raise ValueError("MiniMax H3 audio uses two channel rows.")
+
+    text_count = int(text_token_tags.numel())
+    reference_geometries = []
+    reference_row_counts = []
+    for shape in reference_latent_shapes:
+        if len(shape) != 5 or int(shape[0]) != 1 or int(shape[1]) != 24:
+            raise ValueError(f"Invalid REF2VA image latent shape: {shape}")
+        frames, height, width = (int(v) for v in shape[2:5])
+        if frames != 1 or height % ph or width % pw:
+            raise ValueError(f"Image-reference latent is not patch-aligned: {shape}")
+        rows = frames * (height // ph) * (width // pw)
+        reference_geometries.append((frames, height, width))
+        reference_row_counts.append(rows)
+
+    target_rows_per_frame = (target_latent_height // ph) * (target_latent_width // pw)
+    reference_rows = sum(reference_row_counts)
+    target_video_rows = target_latent_frames * target_rows_per_frame
+    target_audio_rows = target_audio_latents * audio_channels
+    sequence_length = text_count + reference_rows + target_audio_rows + target_video_rows
+
+    position_ids = torch.zeros(sequence_length, 3, dtype=torch.float64)
+    position_ids[:text_count, 0] = torch.arange(text_count, dtype=torch.float64)
+    video_indices_parts = []
+    cursor = text_count
+    rotary_time = float(text_count)
+    reference_segments = []
+    for (frames, height, width), row_count in zip(reference_geometries, reference_row_counts):
+        start, end = cursor, cursor + row_count
+        frame_grid, _ = _reference_frame_grid(height, width, ph, pw)
+        position_ids[start:end, 0] = rotary_time
+        position_ids[start:end, 1:] = frame_grid
+        video_indices_parts.append(torch.arange(start, end, dtype=torch.long))
+        reference_segments.append((start, end))
+        cursor = end
+        rotary_time += 1.0
+
+    audio_start = cursor
+    audio_end = audio_start + target_audio_rows
+    video_start = audio_end
+    video_end = video_start + target_video_rows
+    if video_end != sequence_length:
+        raise RuntimeError("REF2VA packed sequence length mismatch.")
+
+    target_frame_grid, target_width_grid = _reference_frame_grid(
+        target_latent_height, target_latent_width, ph, pw
+    )
+    audio_time = rotary_time + torch.arange(target_audio_latents, dtype=torch.float64)
+    position_ids[audio_start:audio_end, 0] = audio_time.repeat(audio_channels)
+    position_ids[audio_start:audio_end, 2] = torch.cat([
+        torch.full((target_audio_latents,), float(target_width_grid[0]), dtype=torch.float64),
+        torch.full((target_audio_latents,), float(target_width_grid[-1]), dtype=torch.float64),
+    ])
+
+    video_times = _target_temporal_grid(target_latent_frames, rotary_time)
+    video_positions = torch.empty(target_latent_frames, target_rows_per_frame, 3, dtype=torch.float64)
+    video_positions[:, :, 0] = video_times[:, None]
+    video_positions[:, :, 1:] = target_frame_grid[None]
+    position_ids[video_start:video_end] = video_positions.reshape(-1, 3)
+
+    video_indices_parts.append(torch.arange(video_start, video_end, dtype=torch.long))
+    video_indices = torch.cat(video_indices_parts)
+    audio_indices = torch.arange(audio_start, audio_end, dtype=torch.long)
+    text_indices = torch.arange(text_count, dtype=torch.long)
+    token_tags = torch.empty(sequence_length, dtype=torch.long)
+    token_tags[text_indices] = text_token_tags.to(torch.long)
+    token_tags[audio_indices] = int(audio_tag)
+    token_tags[video_indices] = int(video_tag)
+
+    return {
+        "position_ids": position_ids,
+        "token_tags": token_tags,
+        "video_indices": video_indices,
+        "audio_indices": audio_indices,
+        "text_indices": text_indices,
+        "num_condition_video_rows": reference_rows,
+        "num_condition_audio_rows": 0,
+        "reference_segments": reference_segments,
+        "audio_segment": (audio_start, audio_end),
+        "target_video_segment": (video_start, video_end),
+        "sequence_length": sequence_length,
+    }
+
+
 class Ref2VAImageEncoder:
     """Tiled, low-VRAM H3 VAE encoder for independent REF2VA image references."""
 
