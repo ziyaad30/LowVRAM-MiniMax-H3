@@ -304,6 +304,7 @@ def build_packed_layout(
     keyframes: list[dict],
     fps: float = DEFAULT_FPS,
 ) -> dict:
+    """Pack fixed visual and audio guides ahead of the jointly denoised targets."""
     if not math.isfinite(float(fps)) or fps <= 0:
         raise ValueError(f"fps must be a positive finite number, got {fps}")
     frame_coordinates, width_axis = frame_grid(latent_h, latent_w)
@@ -312,47 +313,53 @@ def build_packed_layout(
 
     text_positions = torch.zeros(text_length, 3, dtype=torch.float64)
     text_positions[:, 0] = torch.arange(text_length, dtype=torch.float64)
-
     positions = [text_positions]
     segments = [(0, text_length, "text")]
     keyframe_segments = []
+    keyframe_audio_segments = []
     row = text_length
 
-    # FL2VA keyframe conditioning is inserted directly after text. Each
-    # still keyframe reserves its actual one-latent-frame row count.
+    # FL2VA guide rows are fixed context, not part of either denoised target.
     for keyframe in keyframes:
-        latent = keyframe["latent"]
         frame_index = int(keyframe["resolved_frame_index"])
-        if latent.shape[2] != 1:
-            raise ValueError("This driver expects one-frame keyframe latents")
-        if tuple(latent.shape[-2:]) != (latent_h, latent_w):
-            raise ValueError("Keyframe latent spatial size differs from target")
+        if frame_index < 0:
+            raise ValueError("Guide frame index must be non-negative")
+        cond_time = origin + FRAME_RESCALE * frame_index * (DEFAULT_FPS / float(fps))
+        latent = keyframe.get("latent")
+        if latent is not None:
+            if latent.ndim != 5 or latent.shape[0] != 1 or latent.shape[1] != VIDEO_CHANNELS:
+                raise ValueError(f"Expected guide video [1,24,T,H,W], got {tuple(latent.shape)}")
+            if tuple(latent.shape[-2:]) != (latent_h, latent_w):
+                raise ValueError("Guide video latent canvas differs from target canvas")
+            guide_t = int(latent.shape[2])
+            count = guide_t * frame_rows
+            start, end = row, row + count
+            segments.append((start, end, "cond"))
+            keyframe_segments.append((start, end))
+            positions.append(video_grid(guide_t, frame_coordinates, cond_time, fps))
+            row = end
 
-        count = latent.shape[2] * frame_rows
-        start, end = row, row + count
-        segments.append((start, end, "cond"))
-        keyframe_segments.append((start, end))
-        positions.append(
-            video_grid(
-                latent.shape[2],
-                frame_coordinates,
-                origin + FRAME_RESCALE * frame_index * (DEFAULT_FPS / float(fps)),
-                fps,
+        audio_latent = keyframe.get("audio_latent")
+        if audio_latent is not None:
+            if audio_latent.ndim != 4 or tuple(audio_latent.shape[:3]) != (1, AUDIO_CHANNELS, 2):
+                raise ValueError(
+                    f"Expected guide audio [1,32,2,T], got {tuple(audio_latent.shape)}"
+                )
+            guide_audio_t = int(audio_latent.shape[-1])
+            if guide_audio_t < 1:
+                raise ValueError("Guide audio latent is empty")
+            start, end = row, row + guide_audio_t * 2
+            segments.append((start, end, "cond_audio"))
+            keyframe_audio_segments.append((start, end))
+            positions.append(
+                audio_grid(guide_audio_t, cond_time, float(width_axis[0]), float(width_axis[-1]))
             )
-        )
-        row = end
+            row = end
 
     audio_start = row
     audio_end = audio_start + audio_t * 2
     segments.append((audio_start, audio_end, "audio"))
-    positions.append(
-        audio_grid(
-            audio_t,
-            origin,
-            float(width_axis[0]),
-            float(width_axis[-1]),
-        )
-    )
+    positions.append(audio_grid(audio_t, origin, float(width_axis[0]), float(width_axis[-1])))
     row = audio_end
 
     video_start = row
@@ -364,10 +371,10 @@ def build_packed_layout(
 
     position_ids = torch.cat(positions, dim=0)
     require(position_ids.shape == (row, 3), "Packed position layout mismatch")
-
     return {
         "segments": segments,
         "keyframe_segments": keyframe_segments,
+        "keyframe_audio_segments": keyframe_audio_segments,
         "position_ids": position_ids,
         "seq_len": row,
         "audio_start": audio_start,
@@ -381,8 +388,6 @@ def build_packed_layout(
         "latent_w": latent_w,
         "audio_t": audio_t,
     }
-
-
 def time_shift_sigma(sigma: float, from_shift: float, to_shift: float) -> float:
     base = sigma / (from_shift + sigma * (1.0 - from_shift))
     return to_shift * base / (1.0 + (to_shift - 1.0) * base)
@@ -608,36 +613,45 @@ class H3InferenceEngine:
         del text, final_refiner_norm
         self._stats("Refined text", self.text_embed)
 
-        # Keyframe rows are fixed context. Encode and project them once;
-        # they are never updated by the sampler.
+        # Fixed guide rows are embedded once and remain outside the denoised targets.
         self.keyframe_embeds = []
+        self.keyframe_audio_embeds = []
+        visual_index = 0
+        audio_index = 0
         for index, keyframe in enumerate(keyframes):
-            rows = patchify_video(keyframe["latent"].float().cpu())
+            latent = keyframe.get("latent")
+            if latent is not None:
+                rows = patchify_video(latent.float().cpu())
+                generator = torch.Generator(device="cpu").manual_seed(self.seed)
+                noise = torch.randn(rows.shape, generator=generator, dtype=torch.float32)
+                rows = VISUAL_COND_TIMESTEP * rows + (1.0 - VISUAL_COND_TIMESTEP) * noise
+                embedded = self.video_projection(rows)
+                start, end = self.layout["keyframe_segments"][visual_index]
+                visual_index += 1
+                require(embedded.shape[0] == end - start,
+                        "Guide video embedding row count does not match packed layout")
+                self.keyframe_embeds.append(embedded.contiguous())
+                print(
+                    f"Guide video {index + 1} projected: {tuple(embedded.shape)}",
+                    flush=True,
+                )
+                del rows, noise, embedded
 
-            # Official visual condition noise augmentation: every keyframe
-            # restarts the same seed stream.
-            generator = torch.Generator(device="cpu").manual_seed(self.seed)
-            noise = torch.randn(
-                rows.shape,
-                generator=generator,
-                dtype=torch.float32,
-                device="cpu",
-            )
-            rows = VISUAL_COND_TIMESTEP * rows + (
-                1.0 - VISUAL_COND_TIMESTEP
-            ) * noise
-
-            embedded = self.video_projection(rows)
-            start, end = self.layout["keyframe_segments"][index]
-            require(embedded.shape[0] == end - start,
-                    "Keyframe embedding row count does not match packed layout")
-            self.keyframe_embeds.append(embedded.contiguous())
-            print(
-                f"Keyframe {index + 1}/{len(keyframes)} projected: "
-                f"{tuple(embedded.shape)}",
-                flush=True,
-            )
-            del rows, noise, embedded
+            audio_latent = keyframe.get("audio_latent")
+            if audio_latent is not None:
+                rows = pack_audio(audio_latent.float().cpu())
+                # Official audio guide augmentation is 1.0: preserve the reference exactly.
+                embedded = self.audio_projection(rows)
+                start, end = self.layout["keyframe_audio_segments"][audio_index]
+                audio_index += 1
+                require(embedded.shape[0] == end - start,
+                        "Guide audio embedding row count does not match packed layout")
+                self.keyframe_audio_embeds.append(embedded.contiguous())
+                print(
+                    f"Guide audio {index + 1} projected: {tuple(embedded.shape)}",
+                    flush=True,
+                )
+                del rows, embedded
 
         self.latent_t = latent_t
         self.latent_h = latent_h
@@ -661,10 +675,13 @@ class H3InferenceEngine:
         t_video = 1.0 - float(sigma_video)
         t_audio = 1.0 - float(sigma_audio)
         t_condition = max(t_video, VISUAL_COND_TIMESTEP)
+        t_condition_audio = 1.0
 
         timestep_values = {t_video, t_audio}
         if self.keyframe_embeds:
             timestep_values.add(t_condition)
+        if self.keyframe_audio_embeds:
+            timestep_values.add(t_condition_audio)
 
         unique_timesteps = sorted(timestep_values)
         timestep_lookup = {
@@ -679,6 +696,8 @@ class H3InferenceEngine:
                 tag, timestep_value = TEXT, t_video
             elif kind == "cond":
                 tag, timestep_value = VIDEO, t_condition
+            elif kind == "cond_audio":
+                tag, timestep_value = AUDIO, t_condition_audio
             elif kind == "audio":
                 tag, timestep_value = AUDIO, t_audio
             elif kind == "video":
@@ -763,6 +782,11 @@ class H3InferenceEngine:
         for embedded, (start, end) in zip(
             self.keyframe_embeds,
             self.layout["keyframe_segments"],
+        ):
+            hidden[start:end] = embedded
+        for embedded, (start, end) in zip(
+            self.keyframe_audio_embeds,
+            self.layout["keyframe_audio_segments"],
         ):
             hidden[start:end] = embedded
 
