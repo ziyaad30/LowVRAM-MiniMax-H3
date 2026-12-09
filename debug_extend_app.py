@@ -86,7 +86,7 @@ video{width:100%;max-height:520px;background:#000}
 <div><label>Mystic-V5 strength</label><input id="mystic_strength" type="number" value="0.9" min="0" max="2" step="0.05"></div>
 <div><label>Seed</label><input id="seed" type="number" value="42" step="1"></div>
 </div>
-<p class="muted">Euler sampler · 24 fps · 480p/source resolution · Windows working-set trim every 10 transformer blocks. The app chooses a valid 22- or 39-frame guide and adds 34 frames (about 1.42 seconds) per run.</p>
+<p class="muted">Euler sampler · 24 fps · source resolution · Windows working-set trim every 10 transformer blocks. The app chooses a valid 22- or 39-frame guide and adds 34 frames (about 1.42 seconds) per run.</p>
 <button id="run">Extend video</button><button id="cancel" disabled>Cancel</button>
 </div>
 <div class="panel">
