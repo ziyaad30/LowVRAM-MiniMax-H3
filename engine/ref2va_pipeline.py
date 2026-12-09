@@ -14,6 +14,7 @@ from PIL import Image
 from management.settings import SETTINGS
 from .audio_vae import H3AudioDecoder
 from .h3_comfy_lora import H3ComfyTurboLoRA
+from .h3_mystic_ref2va_lora import H3MysticRef2VALoRA, is_mystic_ref2va_lora
 from .h3_sparse_native.attention import smoke_test as kitchen_smoke_test
 from .media import mux_video_audio
 from .model import GenerationCancelled
@@ -91,11 +92,19 @@ class Ref2VAPipeline:
             raise ValueError("Seed must be a non-negative integer.")
 
         lora_path = str(lora_path or "").strip()
-        lora = H3ComfyTurboLoRA(lora_path, strength=lora_strength) if lora_path else None
-        if lora is not None:
-            print(f"[REF2VA] Turbo LoRA validated; streaming adapter factors into model blocks: {lora.summary()}", flush=True)
+        if lora_path:
+            lora = (
+                H3MysticRef2VALoRA(lora_path, strength=lora_strength)
+                if is_mystic_ref2va_lora(lora_path)
+                else H3ComfyTurboLoRA(lora_path, strength=lora_strength)
+            )
+            print(
+                f"[REF2VA] LoRA validated; streaming adapter factors into the model: {lora.summary()}",
+                flush=True,
+            )
         else:
-            print("[REF2VA] No Turbo LoRA configured; running without an adapter.", flush=True)
+            lora = None
+            print("[REF2VA] No LoRA configured; running without an adapter.", flush=True)
 
         with self._lock:
             if self._active:
