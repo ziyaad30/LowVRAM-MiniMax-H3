@@ -18,7 +18,6 @@ from flask import Flask, jsonify, render_template_string, request
 
 from engine.h3_stream_linear import GGUF
 from engine.model import StandaloneH3Model
-from engine.model import StandaloneH3Model
 
 app = Flask(__name__)
 _lock = threading.Lock()
@@ -107,13 +106,13 @@ def inspect_checkpoint(path_text: str) -> dict:
                     missing_blocks += 1
         fl2va_contract = not missing_global and block_ids == set(range(50)) and missing_blocks == 0
         expected_shapes = {
-            "adaln_t_table": (6, 5376), "rope.inv_freq": (16,),
-            "condition_proj.weight": (5376, 5120), "condition_proj.bias": (5376,),
-            "video_patch_proj.weight": (5376, 96), "video_patch_proj.bias": (5376,),
-            "audio_patch_proj.weight": (5376, 32), "audio_patch_proj.bias": (5376,),
+            "adaln_t_table": (8, 1025), "rope.inv_freq": (16,),
+            "condition_proj.weight": (5120, 5376), "condition_proj.bias": (5376,),
+            "video_patch_proj.weight": (96, 5376), "video_patch_proj.bias": (5376,),
+            "audio_patch_proj.weight": (32, 5376), "audio_patch_proj.bias": (5376,),
             "final_layer.norm.weight": (5376,),
-            "final_layer.video_out.weight": (96, 5376), "final_layer.video_out.bias": (96,),
-            "final_layer.audio_out.weight": (32, 5376), "final_layer.audio_out.bias": (32,),
+            "final_layer.video_out.weight": (5376, 96), "final_layer.video_out.bias": (96,),
+            "final_layer.audio_out.weight": (5376, 32), "final_layer.audio_out.bias": (32,),
         }
         shape_mismatches = []
         shape_report = {}
@@ -122,7 +121,7 @@ def inspect_checkpoint(path_text: str) -> dict:
             shape_report[tensor_name] = {"actual": actual_shape, "expected": expected_shape, "match": actual_shape == expected_shape}
             if actual_shape != expected_shape:
                 shape_mismatches.append(tensor_name)
-        block_shapes = {"norm1.weight": (5376,), "norm2.weight": (5376,), "attn.q_norm.weight": (128,), "attn.k_norm.weight": (128,), "attn.qkv_proj.weight": (5376, 21504), "attn.out_proj.weight": (7168, 5376), "mlp.fc1.weight": (5376, 28672), "mlp.fc2.weight": (14336, 5376), "adaln_proj.linear.weight": (5376, 32256), "adaln_proj.linear.bias": (5376,)}
+        block_shapes = {"norm1.weight": (5376,), "norm2.weight": (5376,), "attn.q_norm.weight": (128,), "attn.k_norm.weight": (128,), "attn.qkv_proj.weight": (5376, 21504), "attn.out_proj.weight": (7168, 5376), "mlp.fc1.weight": (5376, 28672), "mlp.fc2.weight": (14336, 5376), "adaln_proj.linear.weight": (8, 96768), "adaln_proj.linear.bias": (96768,)}
         for block_index in range(50):
             for suffix, expected_shape in block_shapes.items():
                 tensor_name = f"blocks.{block_index}.{suffix}"
