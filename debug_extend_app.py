@@ -179,7 +179,7 @@ def _count_frames(path: Path) -> int:
 def _read_rgb_frames(path: Path, width: int, height: int, expected: int) -> np.ndarray:
     raw = _run([
         shutil.which("ffmpeg") or "ffmpeg", "-v", "error", "-i", str(path),
-        "-map", "0:v:0", "-vsync", "0", "-f", "rawvideo",
+        "-map", "0:v:0", "-f", "rawvideo",
         "-pix_fmt", "rgb24", "pipe:1",
     ], timeout=300)
     frame_bytes = width * height * 3
