@@ -102,7 +102,7 @@ def _worker(images: list[tuple[str, bytes]]) -> None:
             "reference_count": len(results),
             "total_elapsed_seconds": round(time.perf_counter() - started, 2),
             "encoder": "H3 tiled video-VAE · posterior sample seed 42",
-            "resize_policy": "aspect-preserving · no crop · no upscale · short edge capped at 2048 · nearest 32",
+            "resize_policy": "Scalerack Magic Kernel Sharp v2021 · aspect-preserving · no crop · no upscale · short edge capped at 2048 · nearest 32",
             "transformer_sampling": False,
             "qwen3vl_vision_preflight": inspect_ref2va_qwen_support(),
             "references": results,
