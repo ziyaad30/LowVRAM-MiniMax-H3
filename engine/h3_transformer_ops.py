@@ -31,6 +31,15 @@ import sys
 import numpy as np
 import torch
 
+try:
+    import triton as _triton
+    import triton.language as tl
+    _TRITON_IMPORT_ERROR = None
+except Exception as _triton_exc:
+    _triton = None
+    tl = None
+    _TRITON_IMPORT_ERROR = _triton_exc
+
 from .h3_adaln import (
     StreamingAdaLN,
     apply_adaln_indexed,
@@ -307,11 +316,11 @@ def swiglu(x):
 
 def _triton_streamed_attention(q, k, v, query_chunk=32, key_chunk=64):
     """Triton online-softmax attention; full bidirectional context, no score matrix."""
-    try:
-        import triton
-        import triton.language as tl
-    except Exception as exc:
-        raise RuntimeError(f"Triton attention requested but Triton is unavailable: {exc}") from exc
+    if _triton is None or tl is None:
+        raise RuntimeError(
+            f"Triton attention requested but Triton is unavailable: {_TRITON_IMPORT_ERROR}"
+        )
+    triton = _triton
 
     if q.ndim != 3 or q.shape != k.shape or q.shape != v.shape:
         raise ValueError("Triton attention expects matching [tokens, heads, 128] Q/K/V")
