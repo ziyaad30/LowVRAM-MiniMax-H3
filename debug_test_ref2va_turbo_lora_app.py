@@ -81,16 +81,23 @@ def inspect_checkpoint() -> dict:
                 shape_errors.append({"base": base, "A": a_shape, "B": b_shape, "error": "factors must be matrices"})
             if len(shape_samples) < 12:
                 shape_samples.append({"base": base, "A": a_shape, "B": b_shape})
-            if ".blocks." in base:
+            if base.startswith("diffusion_model.blocks."):
                 scopes["transformer_blocks"] += 1
+            elif base.startswith("diffusion_model.token_refiner.blocks."):
+                scopes["token_refiner_blocks"] += 1
             else:
                 scopes["other"] += 1
 
         non_lora = [key for key in keys if not key.endswith((A_SUFFIX, B_SUFFIX)) and not key.endswith(".alpha")]
         block_ids = sorted({
-            int(key.split(".blocks.", 1)[1].split(".", 1)[0])
-            for key in a_keys if ".blocks." in key
-            and key.split(".blocks.", 1)[1].split(".", 1)[0].isdigit()
+            int(key[len("diffusion_model.blocks."):].split(".", 1)[0])
+            for key in a_keys if key.startswith("diffusion_model.blocks.")
+            and key[len("diffusion_model.blocks."):].split(".", 1)[0].isdigit()
+        })
+        refiner_ids = sorted({
+            int(key[len("diffusion_model.token_refiner.blocks."):].split(".", 1)[0])
+            for key in a_keys if key.startswith("diffusion_model.token_refiner.blocks.")
+            and key[len("diffusion_model.token_refiner.blocks."):].split(".", 1)[0].isdigit()
         })
         # base_model records the conversion/training source metadata. It is not
         # a compatibility verdict; REF2VA use is validated by the actual target
@@ -99,6 +106,9 @@ def inspect_checkpoint() -> dict:
         inventory_ok = bool(
             a_keys and b_keys and not missing_a and not missing_b and not shape_errors
             and "unknown" not in targets and set(targets) == TARGETS
+            and block_ids == list(range(50)) and refiner_ids == [0, 1]
+            and scopes.get("transformer_blocks", 0) == 200
+            and scopes.get("token_refiner_blocks", 0) == 8
         )
         return {
             "status": "PASS" if inventory_ok else "INSPECTED_WITH_WARNINGS",
@@ -118,6 +128,8 @@ def inspect_checkpoint() -> dict:
             "scope_distribution": dict(scopes),
             "transformer_block_count": len(block_ids),
             "transformer_block_range": [block_ids[0], block_ids[-1]] if block_ids else [],
+            "token_refiner_block_count": len(refiner_ids),
+            "token_refiner_block_range": [refiner_ids[0], refiner_ids[-1]] if refiner_ids else [],
             "alpha_tensor_count": sum(key.endswith(".alpha") for key in keys),
             "shape_errors_count": len(shape_errors),
             "shape_errors_sample": shape_errors[:8],
