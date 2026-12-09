@@ -254,11 +254,21 @@ class Ref2VAImageEncoder:
         self.closed = False
 
     @torch.inference_mode()
-    def encode(self, image: Image.Image) -> tuple[torch.Tensor, dict[str, Any]]:
+    def encode_prepared(self, prepared: Image.Image) -> tuple[torch.Tensor, dict[str, Any]]:
+        """Encode an already-prepared image without resizing it a second time."""
         if self.closed or self.model is None:
             raise RuntimeError("REF2VA image encoder is closed.")
-        prepared, info = prepare_reference_image(image)
+        if not isinstance(prepared, Image.Image) or prepared.mode != "RGB":
+            raise TypeError("encode_prepared expects the shared RGB prepared image.")
         width, height = prepared.size
+        info = {
+            "width": width,
+            "height": height,
+            "resize_policy": "prepared_once_scalerack_magic_kernel_sharp_v2021",
+            "resize_kernel": "scalerack_magic_kernel_sharp",
+            "resize_version": 2021,
+            "cropped": False,
+        }
         pixels = torch.from_numpy(np.asarray(prepared, dtype=np.uint8).copy())
         pixels = pixels.to(torch.float32).div_(255.0)
         pixels = pixels.movedim(-1, 0).unsqueeze(0).unsqueeze(2)
@@ -299,6 +309,14 @@ class Ref2VAImageEncoder:
             "encode_seed": REFERENCE_ENCODE_SEED,
         })
         del rows, moments, mean, logvar, noise, posterior_sample
+        return latent, info
+
+    @torch.inference_mode()
+    def encode(self, image: Image.Image) -> tuple[torch.Tensor, dict[str, Any]]:
+        """Compatibility wrapper: prepare once, then encode the same pixels."""
+        prepared, info = prepare_reference_image(image)
+        latent, encoded_info = self.encode_prepared(prepared)
+        info.update(encoded_info)
         return latent, info
 
     def close(self) -> None:
