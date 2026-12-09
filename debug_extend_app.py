@@ -254,7 +254,7 @@ def _prepare_reference(source: Path) -> dict:
         ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
         "-ss", f"{start:.9f}", "-i", str(source),
         "-vf", "fps=24", "-frames:v", str(guide_frames),
-        "-an", "-vsync", "0", "-c:v", "ffv1", "-level", "3",
+        "-an", "-c:v", "ffv1", "-level", "3",
         str(guide_video_path),
     ])
     _run([
