@@ -1,7 +1,7 @@
 """MiniMax H3 REF2VA checkpoint investigation tool.
 
 This is deliberately a checkpoint-only first stage. The current standalone
-engine is FL2VA-specific; this tool fingerprints a candidate GGUF and reports
+current loader is FL2VA-derived; this tool fingerprints a candidate GGUF and reports
 whether it matches that known contract. It does not pretend that an FL2VA
 match proves REF2VA compatibility.
 Run: python debug_test_ref2va_app.py
@@ -40,7 +40,7 @@ button:disabled{opacity:.45;cursor:wait}.stage{color:var(--pink);font-size:12px;
 pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#080d14;border:1px solid #273346;border-radius:10px;padding:15px;font:12px/1.55 Consolas,monospace;color:#dce5f2;min-height:90px}
 footer{color:#697589;text-align:center;font-size:10px;margin:20px}
 </style></head><body><main>
-<header><div class="logo">H3</div><div><h1>REF2VA · Checkpoint investigation</h1><div class="muted">Stage 1 · GGUF fingerprint and architecture gate</div></div></header>
+<header><div class="logo">H3</div><div><h1>REF2VA · Checkpoint investigation</h1><div class="muted">Stage 1 · GGUF fingerprint and official-architecture comparison</div></div></header>
 <section class="panel">
 <h2>CHECKPOINT</h2><div class="muted">Enter the full path to the REF2VA GGUF. This test opens it read-only and inspects its tensor inventory; it does not load the model onto CUDA or generate anything.</div>
 <div class="notice"><b>Important:</b> the current branch's sampler is FL2VA-specific. A passing FL2VA tensor signature is not proof of REF2VA support. This first test establishes what the candidate checkpoint actually contains before any LoRA or generation work.</div>
@@ -226,7 +226,8 @@ def inspect_checkpoint(path_text: str) -> dict:
             "ref2va_verdict": "UNVERIFIED_VARIANT_WEIGHTS",
             "next_step": "Implement the official Ref2VA conditioning path separately: Qwen3-VL multimodal presentation plus VAE reference rows for images/videos/audio, packed before target audio/video rows. Do not treat the FL2VA keyframe path as equivalent.",
             "note": "A successful current-loader preflight proves only that block descriptors can be constructed. It does not prove that these are the Ref2VA learned weights or that Ref2VA conditioning is implemented.",
-        }    finally:
+        }
+    finally:
         gguf.close()
 
 
@@ -241,7 +242,7 @@ def _worker(path: str):
                     "loaded_block_descriptors": len(model.blocks),
                     "checkpoint_tensor_count": model.gguf.tensor_count,
                     "sampling_executed": False,
-                    "note": "Current FL2VA loader constructed all streamed block descriptors. This validates FL2VA structural loading only; REF2VA conditioning remains unverified.",
+                    "note": "Current FL2VA loader constructed all streamed block descriptors. This validates descriptor construction only; it does not identify the learned variant or implement REF2VA conditioning.",
                 }
             finally:
                 model.close()
