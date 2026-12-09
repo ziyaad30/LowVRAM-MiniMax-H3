@@ -35,7 +35,7 @@ _state = {
 
 PAGE = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>MiniMax H3 · Turbo FL2V test</title>
+<title>MiniMax H3 · Turbo + Mystic-V5 test</title>
 <style>
 body{font:15px Segoe UI,Arial;background:#10151d;color:#e8edf5;margin:26px auto;padding:0 18px;max-width:960px}
 .panel{background:#192331;border:1px solid #344255;border-radius:12px;padding:18px;margin:15px 0}
@@ -45,8 +45,8 @@ button:disabled{opacity:.5}pre{white-space:pre-wrap;overflow-wrap:anywhere;color
 video{width:100%;max-height:480px;background:#000}.muted{color:#9aabc0}
 .track{height:12px;background:#293647;border-radius:99px;overflow:hidden}.fill{height:100%;width:0;background:#7c9cff}
 </style></head><body>
-<h1>MiniMax H3 · Official FL2V Turbo LoRA</h1>
-<p class="muted">Separate diagnostic. Loads the ComfyUI-format fused-QKV LoRA block-by-block; no full 1.96 GiB state-dict is retained. Uses the existing standalone FL2V encoder, transformer, video/audio decoders and RAM trimming.</p>
+<h1>MiniMax H3 · Turbo + Mystic-V5 FL2VA test</h1>
+<p class="muted">Separate diagnostic. Streams both adapters one transformer block at a time, applies Mystic-V5 to its 50 DiT blocks and two audio projections, and keeps the existing standalone FL2VA generation path. Clear the Mystic path to run a Turbo-only baseline.</p>
 <div class="panel"><h2>Generation</h2>
 <form id="run">
 <label>First frame (optional for T2V) <input type="file" name="image" accept="image/png,image/jpeg,image/webp"></label><br>
@@ -65,7 +65,7 @@ video{width:100%;max-height:480px;background:#000}.muted{color:#9aabc0}
 <label>Video shift <input name="video_shift" type="number" value="12" min="0.1" step="0.1"></label>
 <label>Audio shift <input name="audio_shift" type="number" value="3" min="0.1" step="0.1"></label>
 <label>Seed <input name="seed" type="number" value="42"></label><br>
-<button id="start" type="submit">Run Turbo FL2V test</button><button id="cancel" type="button" disabled>Cancel</button>
+<button id="start" type="submit">Run FL2VA adapter test</button><button id="cancel" type="button" disabled>Cancel</button>
 </form>
 <p id="status" class="muted">Waiting for input.</p>
 <div class="track"><div id="fill" class="fill"></div></div>
