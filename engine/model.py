@@ -107,6 +107,7 @@ class StandaloneH3Model:
         trim_interval_blocks: int = 10,
         keep_hidden_on_cuda: bool = False,
         use_triton_attention: bool = False,
+        lora=None,
         progress_callback: Callable[[int, int], None] | None = None,
     ) -> dict:
         if width <= 0 or height <= 0 or width % 32 or height % 32:
@@ -172,6 +173,7 @@ class StandaloneH3Model:
                 trim_interval_blocks=int(trim_interval_blocks),
                 keep_hidden_on_cuda=bool(keep_hidden_on_cuda),
                 use_triton_attention=bool(use_triton_attention),
+                lora=lora,
                 print_block_progress=True,
                 print_memory_stats=False,
             )
