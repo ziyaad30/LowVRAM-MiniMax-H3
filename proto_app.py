@@ -5,6 +5,8 @@ Run with: python proto_app.py
 from __future__ import annotations
 
 import io
+import secrets
+import ctypes
 import threading
 import time
 import uuid
@@ -57,7 +59,10 @@ body{margin:0;background:radial-gradient(ellipse at 82% -10%,#30203a 0,transpare
 header{height:86px;display:flex;align-items:center;border-bottom:1px solid var(--line);gap:14px}
 .logo{width:42px;height:42px;border-radius:13px;background:linear-gradient(145deg,#352039,#15342c);border:1px solid #51405a;display:grid;place-items:center;font-weight:900;color:#ff8dc9;letter-spacing:-1px}
 .brand{font-size:15px;font-weight:800;letter-spacing:.2px}.brand small{display:block;font-size:9px;letter-spacing:1.9px;color:var(--muted);font-weight:700;margin-top:1px}
-.header-right{margin-left:auto;display:flex;align-items:center;gap:12px}
+.header-right{margin-left:auto;display:flex;align-items:center;gap:9px;flex-wrap:wrap;justify-content:flex-end}
+.resource-chip{border:1px solid #303b4b;background:#0d131c;border-radius:9px;padding:6px 9px;min-width:104px}
+.resource-chip span{display:block;color:#8995a8;font-size:8px;letter-spacing:1px;font-weight:850}
+.resource-chip strong{display:block;color:#e5eaf2;font-size:11px;font-variant-numeric:tabular-nums;margin-top:1px}
 .backend-chip{border:1px solid #315745;background:#10241d;color:var(--green);border-radius:30px;padding:7px 12px;font-size:10px;font-weight:800;letter-spacing:.6px}
 .gpu-chip{color:#a7b0c1;font-size:11px}
 main{display:grid;grid-template-columns:minmax(360px,.88fr) minmax(440px,1.12fr);gap:20px;padding-top:22px;align-items:start}
@@ -76,6 +81,15 @@ input[type=file]{font-size:11px;padding:8px}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 12px}
 .full{grid-column:1/-1}
 .field-note{font-size:9px;color:#747f91;margin-top:5px}
+.duration-guide{margin-top:12px;padding:11px 12px;background:#0c1119;border:1px solid #293342;border-radius:10px}
+.duration-guide-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:7px}
+.duration-guide-head b{font-size:9px;letter-spacing:.9px;color:#c4ccda}
+.duration-guide-head span{font-size:9px;color:#8995a8}
+.duration-table{width:100%;border-collapse:collapse;font-size:10px;font-variant-numeric:tabular-nums}
+.duration-table th{text-align:left;color:#7f8b9e;font-size:8px;letter-spacing:.8px;font-weight:800;padding:4px 6px;border-bottom:1px solid #273140}
+.duration-table td{padding:5px 6px;color:#d4dbe6;border-bottom:1px solid #1c2531}
+.duration-table tr:last-child td{border-bottom:0}
+.duration-table td:last-child{text-align:right;color:#f28bc3;font-weight:800}
 .image-zone{margin-top:13px;border:1px dashed #48505f;background:#0d121a;border-radius:12px;padding:13px}
 .image-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
 .image-head strong{font-size:10px;letter-spacing:.6px}
@@ -131,6 +145,8 @@ footer{text-align:center;color:#5e6879;font-size:9px;padding:23px 0 0;letter-spa
   <div class="logo">H3</div>
   <div class="brand">H3 STUDIO <small>LOW-VRAM VIDEO GENERATION</small></div>
   <div class="header-right">
+    <div class="resource-chip"><span>SYSTEM RAM</span><strong id="ramUsage">— / — GB</strong></div>
+    <div class="resource-chip"><span>GPU VRAM</span><strong id="vramUsage">— / — GB</strong></div>
     <span class="gpu-chip" id="gpuName">Checking GPU…</span>
     <span class="backend-chip">KITCHEN INT8 · 64Q × 32KV</span>
   </div>
@@ -154,6 +170,11 @@ footer{text-align:center;color:#5e6879;font-size:9px;padding:23px 0 0;letter-spa
           <div><label for="seed">SEED</label><input id="seed" name="seed" type="number" step="1" value="42"></div>
           <div><label for="sampler">SAMPLER</label><select id="sampler" name="sampler"><option value="euler" selected>Euler</option><option value="res_multistep">RES multistep</option></select></div>
           <div><label for="budget">SPARSE BUDGET</label><input id="budget" value="30% · validated" disabled></div>
+        </div>
+        <div class="duration-guide">
+          <div class="duration-guide-head"><b>FRAME / CLIP LENGTH GUIDE</b><span id="durationFps">At 24 FPS</span></div>
+          <table class="duration-table"><thead><tr><th>FRAMES</th><th style="text-align:right">DURATION</th></tr></thead><tbody id="durationRows"></tbody></table>
+          <div class="field-note">Duration = frames ÷ frame rate. Updates when FPS changes.</div>
         </div>
         <div class="image-zone">
           <div class="image-head"><strong>FIRST FRAME · OPTIONAL I2V</strong><button class="remove" id="removeImage" type="button" disabled>Remove image</button></div>
@@ -214,6 +235,8 @@ let pollTimer=null,previewUrl=null,lastResultKey=null;
 const clock=s=>{s=Math.max(0,Math.floor(Number(s)||0));return [Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(v=>String(v).padStart(2,'0')).join(':')};
 function setProgress(value){const p=Math.max(0,Math.min(100,Number(value)||0));$('progressFill').style.width=p+'%';$('progressPercent').textContent=Math.round(p)+'%';}
 function setBusy(busy){$('generateButton').disabled=busy;$('cancelButton').disabled=!busy;$('generateButton').textContent=busy?'GENERATING…':'GENERATE VIDEO + AUDIO';}
+function updateDurationGuide(){const fps=Math.max(0.01,Number($('fps').value)||24);$('durationFps').textContent='At '+fps+' FPS';const counts=[22,39,56,73,90];$('durationRows').innerHTML=counts.map(n=>'<tr><td>'+n+'</td><td>'+(n/fps).toFixed(2)+' sec</td></tr>').join('');}
+$('fps').addEventListener('input',updateDurationGuide);updateDurationGuide();
 function updateMode(){const i=$('image').files.length>0;$('modePill').textContent=i?'IMAGE TO VIDEO':'TEXT TO VIDEO';$('imageNote').textContent=i?$('image').files[0].name+' · First-frame conditioning enabled':'No image selected. Leave empty for text-to-video.';}
 $('image').addEventListener('change',()=>{const f=$('image').files[0];if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=null;if(f){previewUrl=URL.createObjectURL(f);$('imagePreview').src=previewUrl;$('imagePreview').style.display='block';$('removeImage').disabled=false;}else{$('imagePreview').removeAttribute('src');$('imagePreview').style.display='none';$('removeImage').disabled=true;}updateMode();});
 $('removeImage').addEventListener('click',()=>{$('image').value='';if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=null;$('imagePreview').removeAttribute('src');$('imagePreview').style.display='none';$('removeImage').disabled=true;updateMode();});
@@ -265,7 +288,8 @@ $('cancelButton').addEventListener('click',async()=>{
  try{const r=await fetch('/api/cancel',{method:'POST'}),d=await r.json();if(!r.ok)throw new Error(d.error||'Cancel rejected');$('stageText').textContent='Cancellation requested…';}
  catch(e){$('stageText').textContent=e.message;}
 });
-fetch('/api/runtime',{cache:'no-store'}).then(r=>r.json()).then(d=>{$('gpuName').textContent=d.gpu||'CUDA GPU unavailable';}).catch(()=>$('gpuName').textContent='GPU status unavailable');
+async function refreshResources(){try{const r=await fetch('/api/runtime',{cache:'no-store'}),d=await r.json();$('gpuName').textContent=d.gpu||'CUDA GPU unavailable';$('ramUsage').textContent=d.ram_used_gb==null?'Unavailable':d.ram_used_gb.toFixed(1)+' / '+d.ram_total_gb.toFixed(1)+' GB';$('vramUsage').textContent=d.vram_used_gb==null?'Unavailable':d.vram_used_gb.toFixed(1)+' / '+d.vram_total_gb.toFixed(1)+' GB';}catch(e){$('gpuName').textContent='GPU status unavailable';}}
+refreshResources();setInterval(refreshResources,2000);
 refresh();setInterval(()=>{if(!pollTimer)refresh();},3000);
 </script>
 </body>
@@ -358,6 +382,8 @@ def _run_generation(args: dict) -> None:
             "audio_latent_shape": result.get("audio_latent_shape"),
             "stream_memory": result.get("stream_memory"),
             "memory": result.get("memory"),
+            "seed": args["seed"],
+            "requested_seed": args.get("requested_seed", args["seed"]),
             "lora": result.get("lora"),
         }
         with _lock:
@@ -402,8 +428,33 @@ def index():
 def runtime():
     import torch
     available = torch.cuda.is_available()
+    ram_used_gb = ram_total_gb = None
+    try:
+        class MEMORYSTATUSEX(ctypes.Structure):
+            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                        ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                        ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                        ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                        ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+        mem = MEMORYSTATUSEX()
+        mem.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(mem)):
+            ram_total_gb = mem.ullTotalPhys / (1024 ** 3)
+            ram_used_gb = (mem.ullTotalPhys - mem.ullAvailPhys) / (1024 ** 3)
+    except Exception:
+        pass
+    vram_used_gb = vram_total_gb = None
+    if available:
+        try:
+            free_bytes, total_bytes = torch.cuda.mem_get_info(0)
+            vram_total_gb = total_bytes / (1024 ** 3)
+            vram_used_gb = (total_bytes - free_bytes) / (1024 ** 3)
+        except Exception:
+            pass
     return jsonify({
         "cuda": available,
+        "ram_used_gb": ram_used_gb, "ram_total_gb": ram_total_gb,
+        "vram_used_gb": vram_used_gb, "vram_total_gb": vram_total_gb,
         "gpu": torch.cuda.get_device_name(0) if available else None,
         "capability": list(torch.cuda.get_device_capability(0)) if available else None,
         "attention_backend": "Kitchen INT8 sparse 64Q x 32KV",
@@ -428,7 +479,8 @@ def run():
         frames = int(data.get("frames", 39))
         fps = float(data.get("fps", 24))
         steps = int(data.get("steps", 4))
-        seed = int(data.get("seed", 42))
+        requested_seed = int(data.get("seed", 42))
+        seed = secrets.randbelow(2**31 - 1) if requested_seed == -1 else requested_seed
         sampler = str(data.get("sampler", "euler"))
         lora_path = str(data.get("lora_path", "")).strip()
         lora_strength = float(data.get("lora_strength", 1.0))
@@ -464,6 +516,7 @@ def run():
             "prompt": prompt, "width": width, "height": height,
             "frames": frames, "fps": fps, "steps": steps, "seed": seed,
             "sampler": sampler, "image_path": image_path,
+            "requested_seed": requested_seed,
             "lora_path": lora_path, "lora_strength": lora_strength,
             "mystic_lora_path": mystic_lora_path,
             "mystic_lora_strength": mystic_lora_strength,
