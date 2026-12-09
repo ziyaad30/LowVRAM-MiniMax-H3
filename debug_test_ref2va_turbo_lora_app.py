@@ -19,16 +19,9 @@ LORA_PATH = Path(
     r"C:\Users\User\PycharmProjects\pythonProject\models\loras"
     r"\minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors"
 )
-A_SUFFIX = ".lora_A.default.weight"
-B_SUFFIX = ".lora_B.default.weight"
-TARGET_SHAPES = {
-    "attn.to_q": (5376, 7168),
-    "attn.to_k": (5376, 7168),
-    "attn.to_v": (5376, 7168),
-    "attn.to_out.0": (7168, 5376),
-    "ff.net.0.proj": (5376, 28672),
-    "ff.net.2": (14336, 5376),
-}
+A_SUFFIX = ".lora_A.weight"
+B_SUFFIX = ".lora_B.weight"
+TARGETS = {"attn.out_proj", "attn.qkv_proj", "mlp.fc1", "mlp.fc2"}
 app = Flask(__name__)
 
 PAGE = r"""<!doctype html>
@@ -78,32 +71,43 @@ def inspect_checkpoint() -> dict:
             a_name, b_name = base + A_SUFFIX, base + B_SUFFIX
             a_shape = tuple(checkpoint.get_slice(a_name).get_shape())
             b_shape = tuple(checkpoint.get_slice(b_name).get_shape())
-            target = next((name for name in TARGET_SHAPES if base.endswith("." + name)), "unknown")
+            target = next((name for name in TARGETS if base.endswith("." + name)), "unknown")
             targets[target] += 1
             if len(a_shape) == 2 and len(b_shape) == 2:
                 ranks[a_shape[0]] += 1
                 if a_shape[0] != b_shape[1]:
                     shape_errors.append({"base": base, "A": a_shape, "B": b_shape, "error": "rank mismatch"})
-                expected = TARGET_SHAPES.get(target)
-                if expected and (a_shape[1] != expected[0] or b_shape[0] != expected[1]):
-                    shape_errors.append({"base": base, "A": a_shape, "B": b_shape, "expected_input_output": expected})
             else:
                 shape_errors.append({"base": base, "A": a_shape, "B": b_shape, "error": "factors must be matrices"})
-            if len(shape_samples) < 8:
+            if len(shape_samples) < 12:
                 shape_samples.append({"base": base, "A": a_shape, "B": b_shape})
-            if "token_refiner" in base:
-                scopes["token_refiner"] += 1
-            elif "transformer_blocks" in base:
+            if ".blocks." in base:
                 scopes["transformer_blocks"] += 1
             else:
                 scopes["other"] += 1
 
         non_lora = [key for key in keys if not key.endswith((A_SUFFIX, B_SUFFIX)) and not key.endswith(".alpha")]
+        block_ids = sorted({
+            int(key.split(".blocks.", 1)[1].split(".", 1)[0])
+            for key in a_keys if ".blocks." in key
+            and key.split(".blocks.", 1)[1].split(".", 1)[0].isdigit()
+        })
+        compatibility_warnings = []
+        if "fl2va" in metadata.get("base_model", "").lower():
+            compatibility_warnings.append(
+                "Checkpoint metadata names an FL2VA base model; REF2VA compatibility is unverified."
+            )
+        inventory_ok = bool(
+            a_keys and b_keys and not missing_a and not missing_b and not shape_errors
+            and "unknown" not in targets and set(targets) == TARGETS
+        )
         return {
-            "status": "PASS" if a_keys and b_keys and not missing_a and not missing_b and not shape_errors and "unknown" not in targets and set(targets) == set(TARGET_SHAPES) else "INSPECTED_WITH_WARNINGS",
+            "status": "PASS" if inventory_ok and not compatibility_warnings else "INSPECTED_WITH_WARNINGS",
             "file": str(LORA_PATH),
             "file_size_gib": round(LORA_PATH.stat().st_size / (1024 ** 3), 3),
             "metadata": metadata,
+            "compatibility_warnings": compatibility_warnings,
+            "key_format": "ComfyUI generic LoRA (.lora_A.weight / .lora_B.weight)",
             "tensor_count": len(keys),
             "lora_A_count": len(a_keys),
             "lora_B_count": len(b_keys),
@@ -113,6 +117,9 @@ def inspect_checkpoint() -> dict:
             "rank_distribution": dict(ranks),
             "target_distribution": dict(targets),
             "scope_distribution": dict(scopes),
+            "transformer_block_count": len(block_ids),
+            "transformer_block_range": [block_ids[0], block_ids[-1]] if block_ids else [],
+            "alpha_tensor_count": sum(key.endswith(".alpha") for key in keys),
             "shape_errors_count": len(shape_errors),
             "shape_errors_sample": shape_errors[:8],
             "shape_samples": shape_samples,
