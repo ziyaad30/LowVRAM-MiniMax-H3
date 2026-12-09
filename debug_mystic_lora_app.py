@@ -53,74 +53,91 @@ btn.addEventListener('click',async()=>{
 
 
 def _inspect(path: Path) -> dict:
+    import re
+
     if not path.is_file():
         raise FileNotFoundError(f"LoRA file not found: {path}")
-
-    suffix = path.suffix.lower()
-    if suffix != ".safetensors":
+    if path.suffix.lower() != ".safetensors":
         raise ValueError("Expected a .safetensors file.")
 
+    block_ids = set()
+    module_counts = Counter()
+    dtype_counts = Counter()
+    factor_counts = Counter()
+    shape_examples = {}
+    rank_values = set()
+    standalone_keys = []
+    alpha_values = set()
+    metadata = {}
+
     with safe_open(str(path), framework="pt", device="cpu") as f:
-        keys = sorted(f.keys())
+        keys = f.keys()
         if not keys:
             raise ValueError("The safetensors file contains no tensors.")
 
-        shapes = {}
-        dtypes = Counter()
-        dimensions = Counter()
-        roots = Counter()
-        sample = []
-        factor_pairs = Counter()
         for key in keys:
             view = f.get_slice(key)
             shape = tuple(int(x) for x in view.get_shape())
             dtype = str(view.get_dtype())
-            shapes[key] = shape
-            dtypes[dtype] += 1
-            dimensions[str(len(shape)) + "D"] += 1
-            roots[key.split(".", 1)[0]] += 1
+            dtype_counts[dtype] += 1
             lower = key.lower()
+
+            match = re.search(r"(?:diffusion_model\\.)?blocks\\.(\\d+)\\.", key)
+            if match:
+                block_ids.add(int(match.group(1)))
+
+            module_match = re.search(
+                r"(?:diffusion_model\\.)?blocks\\.\\d+\\.(.+?)\\.lora_", key
+            )
+            if module_match:
+                module = module_match.group(1)
+                module_counts[module] += 1
+                examples = shape_examples.setdefault(module, [])
+                if shape not in examples and len(examples) < 3:
+                    examples.append(list(shape))
+            else:
+                standalone_keys.append({"key": key, "shape": list(shape), "dtype": dtype})
+
             if "lora_a" in lower or "lora_down" in lower:
-                factor_pairs["down_or_A"] += 1
+                factor_counts["A/down"] += 1
+                if len(shape) == 2:
+                    rank_values.add(shape[0])
             elif "lora_b" in lower or "lora_up" in lower:
-                factor_pairs["up_or_B"] += 1
+                factor_counts["B/up"] += 1
             elif "alpha" in lower:
-                factor_pairs["alpha"] += 1
-            if len(sample) < 100:
-                sample.append({"key": key, "shape": shape, "dtype": dtype})
+                factor_counts["alpha"] += 1
+                try:
+                    alpha_values.add(float(f.get_tensor(key).float().item()))
+                except Exception:
+                    alpha_values.add("non_scalar_or_unreadable")
 
-        metadata = f.metadata() or {}
-        metadata = {str(k): str(v)[:2000] for k, v in metadata.items()}
-
-    names = "\n".join(keys).lower()
-    signatures = {
-        "contains_lora_A_or_down": ("lora_a" in names or "lora_down" in names),
-        "contains_lora_B_or_up": ("lora_b" in names or "lora_up" in names),
-        "contains_diffusion_model_prefix": ("diffusion_model." in names),
-        "contains_transformer_prefix": ("transformer." in names),
-        "contains_double_blocks": ("double_blocks." in names),
-        "contains_single_blocks": ("single_blocks." in names),
-        "contains_adapter_or_lora_prefix": ("lora_" in names or "adapter" in names),
-    }
+        metadata = {str(k): str(v)[:500] for k, v in (f.metadata() or {}).items()}
 
     return {
-        "status": "file_readable_structure_inspected_only",
+        "status": "structure_inspected_only",
         "file": path.name,
-        "absolute_path": str(path),
         "size_gib": round(path.stat().st_size / (1024 ** 3), 3),
-        "tensor_count": len(keys),
-        "dtype_counts": dict(dtypes),
-        "dimension_counts": dict(dimensions),
-        "root_prefix_counts": dict(roots.most_common(30)),
-        "lora_factor_key_counts": dict(factor_pairs),
-        "architecture_key_signatures": signatures,
+        "tensor_count": sum(dtype_counts.values()),
+        "dtype_counts": dict(dtype_counts),
+        "lora_factor_counts": dict(factor_counts),
+        "rank_values_from_A_shapes": sorted(rank_values),
+        "block_coverage": {
+            "unique_block_count": len(block_ids),
+            "first_block": min(block_ids) if block_ids else None,
+            "last_block": max(block_ids) if block_ids else None,
+            "missing_block_ids_in_range": (
+                sorted(set(range(min(block_ids), max(block_ids) + 1)) - block_ids)
+                if block_ids else []
+            ),
+        },
+        "module_tensor_counts": dict(module_counts),
+        "representative_shapes_by_module": shape_examples,
+        "non_block_tensors": standalone_keys[:30],
+        "non_block_tensor_count": len(standalone_keys),
         "metadata": metadata,
-        "tensor_headers_sample_first_100": sample,
-        "all_tensor_names": keys,
         "important_limit": (
-            "This confirms the file can be read and reports its structure. "
-            "It does NOT yet prove MiniMax-H3 compatibility, correct tensor "
-            "mapping, alpha scaling, or successful application."
+            "This is a compact structural inspection only. It does not prove "
+            "MiniMax-H3 compatibility or that the adapter has been applied."
         ),
     }
 
