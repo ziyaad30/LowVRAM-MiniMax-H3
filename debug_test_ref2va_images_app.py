@@ -48,7 +48,7 @@ footer{color:#697589;text-align:center;font-size:10px;margin:20px}
 <input id="images" type="file" accept="image/*" multiple>
 <button id="run">ENCODE REFERENCES</button><span class="stage" id="stage">Ready</span>
 </section>
-<section class="panel"><h2>QWEN3-VL IMAGE CONDITIONING TEST</h2><div class="muted">Uses the selected reference images and the same Scalerack-prepared RGB pixels as the VAE path. CPU-only Qwen evaluation; no transformer sampling.</div><input id="prompt" type="text" placeholder="Describe what the reference images should condition…" style="margin-top:10px"><button id="qwen-run">TEST QWEN IMAGE + HIDDEN STATES</button><span class="stage" id="qwen-stage">Ready</span><pre id="qwen-result">Select reference images and enter a prompt.</pre>
+<section class="panel"><h2>QWEN3-VL IMAGE CONDITIONING TEST</h2><div class="muted">Enter the normal REF2VA video-generation prompt. Reference images are presented separately as ordered &lt;Picture 1&gt;, &lt;Picture 2&gt;… chunks. Qwen runs on CPU; no transformer sampling.</div><label for="prompt" class="muted">GENERATION PROMPT</label><input id="prompt" type="text" placeholder="Describe the video you want to generate…" style="margin-top:6px"><button id="qwen-run">TEST QWEN IMAGE + HIDDEN STATES</button><span class="stage" id="qwen-stage">Ready</span><pre id="qwen-result">Select reference images and enter a prompt.</pre>
 </section>
 <section class="panel"><h2>IMAGE ENCODING RESULT</h2><pre id="result">Select one or more reference images.</pre></section>
 <footer>REF2VA-only diagnostic · port 7868 · no FL2VA or production app changes · no intermediate files</footer>
