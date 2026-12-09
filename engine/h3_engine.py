@@ -516,6 +516,7 @@ class H3InferenceEngine:
         keep_hidden_on_cuda: bool = False,
         use_triton_attention: bool = False,
         mlp_chunk_rows: int | None = None,
+        sparse_video_budget: float | None = None,
         print_tensor_stats: bool = False,
         print_block_progress: bool = True,
         print_memory_stats: bool = False,
@@ -535,6 +536,11 @@ class H3InferenceEngine:
                 raise ValueError("mlp_chunk_rows must be a positive integer")
             mlp_chunk_rows = int(mlp_chunk_rows)
         self.mlp_chunk_rows = mlp_chunk_rows
+        if sparse_video_budget is not None:
+            if isinstance(sparse_video_budget, bool) or not math.isfinite(float(sparse_video_budget)) or not 0.05 <= float(sparse_video_budget) <= 1.0:
+                raise ValueError("Sparse video-attention budget must be between 0.05 and 1.0.")
+            sparse_video_budget = float(sparse_video_budget)
+        self.sparse_video_budget = sparse_video_budget
         for block in self.transformer_blocks:
             block.use_triton_attention = self.use_triton_attention
         self.seed = int(seed)
@@ -877,6 +883,12 @@ class H3InferenceEngine:
                     self.position_ids,
                     self.inv_freq,
                     mlp_chunk_rows=self.mlp_chunk_rows,
+                    sparse_video_start=self.layout["video_start"] if self.sparse_video_budget is not None else None,
+                    sparse_video_budget=(
+                        max(self.sparse_video_budget, 0.6833 + (self.sparse_video_budget - 0.6833) * min(
+                            1.0, (step_index - 1) / max(1, min(8, total_steps) - 1)
+                        )) if self.sparse_video_budget is not None else None
+                    ),
                 )
             finally:
                 block.lora = None
