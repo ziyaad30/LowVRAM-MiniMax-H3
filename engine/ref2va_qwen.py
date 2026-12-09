@@ -166,3 +166,198 @@ def run_ref2va_qwen_runtime_preflight() -> dict[str, Any]:
         if mtmd_ctx:
             mtmd.mtmd_free(mtmd_ctx)
         llm.close()
+
+
+
+def run_ref2va_qwen_image_test(prompt: str, prepared_images: list[Any]) -> dict[str, Any]:
+    """Evaluate Qwen3-VL text + prepared reference images and capture all prompt states.
+
+    Images must already be RGB Scalerack-prepared objects. The MTMD helper handles
+    Qwen M-RoPE image positions; hidden states are copied immediately after each
+    text/image chunk so the final tensor covers the complete multimodal prompt.
+    """
+    import ctypes
+    import io
+    import time
+
+    import numpy as np
+    from PIL import Image
+
+    prompt = str(prompt).strip()
+    if not prompt:
+        raise ValueError("Enter a text prompt for the Qwen image-conditioning test.")
+    if not prepared_images or len(prepared_images) > 9:
+        raise ValueError("Provide between 1 and 9 prepared reference images.")
+    if any(not isinstance(item, Image.Image) or item.mode != "RGB" for item in prepared_images):
+        raise TypeError("Qwen expects the shared RGB Scalerack-prepared images.")
+
+    started = time.perf_counter()
+    model_path = Path(SETTINGS.qwen_model_path).expanduser()
+    mmproj_path = QWEN3VL_MMPROJ_PATH.expanduser()
+    if not model_path.is_file() or not mmproj_path.is_file():
+        raise FileNotFoundError("Qwen GGUF or vision mmproj path does not exist.")
+
+    from llama_cpp import Llama, llama_cpp
+    from llama_cpp import llama_cpp as binding
+    mtmd = importlib.import_module("llama_cpp.mtmd_cpp")
+    if not hasattr(binding, "llama_get_layer_output"):
+        raise RuntimeError("Custom llama_get_layer_output API is missing.")
+
+    # Keep this CPU-only: REF2VA's transformer/VAE owns the scarce CUDA memory.
+    llm = Llama(model_path=str(model_path), n_ctx=4096, n_batch=512,
+                n_gpu_layers=0, verbose=False)
+    mtmd_ctx = None
+    chunks = None
+    bitmaps = []
+    try:
+        params = mtmd.mtmd_context_params_default()
+        params.use_gpu = False
+        params.print_timings = False
+        params.n_threads = max(1, min(8, int(getattr(llm, "n_threads", 4))))
+        mtmd_ctx = mtmd.mtmd_init_from_file(str(mmproj_path).encode("utf-8"),
+                                             llm._model.model, params)
+        if not mtmd_ctx:
+            raise RuntimeError("MTMD could not initialize the Qwen vision context.")
+        if not mtmd.mtmd_support_vision(mtmd_ctx) or not mtmd.mtmd_decode_use_mrope(mtmd_ctx):
+            raise RuntimeError("Loaded Qwen context does not support vision + M-RoPE.")
+
+        marker = mtmd.mtmd_default_marker().decode("utf-8")
+        template_text = llm.metadata.get("tokenizer.chat_template")
+        if not isinstance(template_text, str) or not template_text.strip():
+            raise RuntimeError("Qwen GGUF has no tokenizer.chat_template metadata.")
+        try:
+            from jinja2 import Environment
+            from llama_cpp.llama_chat_format import Jinja2ChatFormatter
+            env = Environment(trim_blocks=True, lstrip_blocks=True)
+            template = env.from_string(template_text)
+            media_url = "ref2va-local-image://reference"
+            parts = [{"type": "text", "text": prompt}]
+            parts.extend({"type": "image_url", "image_url": media_url} for _ in prepared_images)
+            converted = []
+            for part in parts:
+                if part.get("type") == "image_url":
+                    converted.append({"type": "text", "text": marker})
+                else:
+                    converted.append(part)
+            messages = [{"role": "user", "content": converted}]
+            rendered = template.render(
+                messages=messages, add_generation_prompt=True,
+                eos_token=llm.detokenize([llm.token_eos()]).decode("utf-8", errors="ignore"),
+                bos_token=llm.detokenize([llm.token_bos()]).decode("utf-8", errors="ignore"),
+                tools=[], functions=None, function_call=None, tool_choice=None,
+                raise_exception=lambda message: (_ for _ in ()).throw(ValueError(message)),
+                strftime_now=Jinja2ChatFormatter.strftime_now,
+            )
+        except Exception as exc:
+            raise RuntimeError(f"Could not render the Qwen3-VL chat template: {exc}") from exc
+
+        for prepared in prepared_images:
+            rgb = np.asarray(prepared, dtype=np.uint8).copy()
+            raw = (ctypes.c_uint8 * int(rgb.size)).from_buffer(rgb)
+            bitmap = mtmd.mtmd_bitmap_init(prepared.width, prepared.height, raw)
+            if not bitmap:
+                raise RuntimeError("MTMD could not create a bitmap from a prepared RGB image.")
+            bitmaps.append(bitmap)
+
+        input_text = mtmd.mtmd_input_text()
+        input_text.text = rendered.encode("utf-8")
+        input_text.add_special = True
+        input_text.parse_special = True
+        chunks = mtmd.mtmd_input_chunks_init()
+        if not chunks:
+            raise RuntimeError("MTMD could not allocate input chunks.")
+        bitmap_array = (mtmd.mtmd_bitmap_p_ctypes * len(bitmaps))(*bitmaps)
+        tokenized = mtmd.mtmd_tokenize(mtmd_ctx, chunks, ctypes.byref(input_text),
+                                        bitmap_array, len(bitmaps))
+        if tokenized != 0:
+            raise RuntimeError(f"MTMD tokenization failed with code {tokenized}.")
+
+        llm.reset()
+        captured = []
+        chunk_report = []
+        n_chunks = int(mtmd.mtmd_input_chunks_size(chunks))
+        for index in range(n_chunks):
+            chunk = mtmd.mtmd_input_chunks_get(chunks, index)
+            if not chunk:
+                continue
+            kind = int(mtmd.mtmd_input_chunk_get_type(chunk))
+            if kind == mtmd.MTMD_INPUT_CHUNK_TYPE_TEXT:
+                count = ctypes.c_size_t(0)
+                token_ptr = mtmd.mtmd_input_chunk_get_tokens_text(chunk, ctypes.byref(count))
+                tokens = [int(token_ptr[j]) for j in range(count.value)] if token_ptr and count.value else []
+                if tokens:
+                    if llm.n_tokens + len(tokens) > llm.n_ctx():
+                        raise RuntimeError("Multimodal prompt exceeds the 4096-token Qwen context.")
+                    llm.eval(tokens)
+                    chunk_tokens = len(tokens)
+                    chunk_name = "text"
+                else:
+                    continue
+            elif kind == mtmd.MTMD_INPUT_CHUNK_TYPE_IMAGE:
+                chunk_tokens = int(mtmd.mtmd_input_chunk_get_n_tokens(chunk))
+                if llm.n_tokens + chunk_tokens > llm.n_ctx():
+                    raise RuntimeError("Multimodal prompt exceeds the 4096-token Qwen context.")
+                new_past = llama_cpp.llama_pos(0)
+                code = mtmd.mtmd_helper_eval_chunk_single(
+                    mtmd_ctx, llm._ctx.ctx, chunk,
+                    llama_cpp.llama_pos(llm.n_tokens), llama_cpp.llama_seq_id(0),
+                    llm.n_batch, False, ctypes.byref(new_past))
+                if code != 0:
+                    raise RuntimeError(f"Qwen image chunk {index + 1} evaluation failed ({code}).")
+                llm.n_tokens = int(new_past.value)
+                chunk_name = "image"
+            else:
+                raise RuntimeError(f"Unexpected MTMD chunk type {kind} in image-only test.")
+
+            n_out = ctypes.c_int32(0)
+            width = ctypes.c_int32(0)
+            pointer = binding.llama_get_layer_output(llm._ctx.ctx, ctypes.byref(n_out),
+                                                      ctypes.byref(width))
+            if not pointer:
+                raise RuntimeError(f"Hidden-state capture returned NULL after {chunk_name} chunk.")
+            if width.value != 2560:
+                raise RuntimeError(f"Expected Qwen hidden width 2560, got {width.value}.")
+            if n_out.value != chunk_tokens:
+                raise RuntimeError(
+                    f"Hidden-state capture incomplete after {chunk_name} chunk: "
+                    f"{n_out.value} rows for {chunk_tokens} input positions.")
+            total = int(n_out.value * width.value)
+            raw_states = ctypes.cast(pointer, ctypes.POINTER(ctypes.c_float * total)).contents
+            state_array = np.ctypeslib.as_array(raw_states).copy().reshape(n_out.value, width.value)
+            if not np.isfinite(state_array).all():
+                raise RuntimeError("Qwen hidden states contain NaN or Inf.")
+            captured.append(state_array)
+            chunk_report.append({"type": chunk_name, "hidden_rows": int(n_out.value)})
+
+        if not captured:
+            raise RuntimeError("Qwen produced no prompt hidden states.")
+        hidden = np.concatenate(captured, axis=0)
+        expected_rows = sum(item["hidden_rows"] for item in chunk_report)
+        if hidden.shape != (expected_rows, 2560):
+            raise RuntimeError("Captured multimodal prompt hidden-state shape is inconsistent.")
+        return {
+            "status": "PASS",
+            "stage": "Qwen3-VL multimodal image evaluation + hidden-state capture",
+            "load_device": "CPU",
+            "vision_supported": True,
+            "mrope_supported": True,
+            "reference_count": len(prepared_images),
+            "prepared_image_sizes": [list(image.size) for image in prepared_images],
+            "chat_template": "Qwen GGUF tokenizer.chat_template",
+            "chunk_count": len(chunk_report),
+            "chunks": chunk_report,
+            "hidden_state_shape": [int(hidden.shape[0]), int(hidden.shape[1])],
+            "hidden_state_dtype": str(hidden.dtype),
+            "hidden_states_finite": True,
+            "full_prompt_capture": True,
+            "elapsed_seconds": round(time.perf_counter() - started, 2),
+            "note": "Diagnostic only: raw Qwen states captured; H3 ClipProj conversion and transformer sampling are not run.",
+        }
+    finally:
+        if chunks:
+            mtmd.mtmd_input_chunks_free(chunks)
+        for bitmap in bitmaps:
+            mtmd.mtmd_bitmap_free(bitmap)
+        if mtmd_ctx:
+            mtmd.mtmd_free(mtmd_ctx)
+        llm.close()
