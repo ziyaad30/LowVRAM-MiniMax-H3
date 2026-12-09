@@ -136,9 +136,10 @@ def inspect_checkpoint(path_text: str) -> dict:
                 if actual_shape != expected_shape:
                     shape_mismatches.append(tensor_name)
         
-        # Separate ordinary FL2VA text-refiner names from genuinely image/reference-specific weights.
-        # "token_refiner" is the text-conditioning module and is NOT evidence of REF2VA.
-        reference_specific = sorted(
+        # Official MiniMax release check: FL2VA and Ref2VA use the same named
+        # parameter schema. Tensor names/shapes cannot identify which variant's
+        # learned weights were converted into this GGUF.
+        literal_name_hits = sorted(
             n for n in names
             if any(k in n.lower() for k in ("reference", "image", "vision", "ref2va"))
         )
@@ -168,30 +169,64 @@ def inspect_checkpoint(path_text: str) -> dict:
             "tensor_types": dict(sorted(type_counts.items())),
             "detected_block_count": len(block_ids),
             "block_index_range": [min(block_ids), max(block_ids)] if block_ids else None,
-            "fl2va_signature": {
+            "engine_layout": {
                 "matches_current_engine_contract": fl2va_contract,
                 "global_required_tensors_missing": len(missing_global),
                 "incomplete_blocks": missing_blocks,
                 "signature_markers_found": marker_hits,
                 "missing_global_preview": missing_global[:8],
+                "note": "This is a structural match to the current FL2VA-derived GGUF loader contract, not a task-variant identity check.",
             },
             "tensor_inventory": {
                 "prefix_counts": dict(sorted(prefix_counts.items())),
                 "unclassified_tensor_count": len(extra_names),
                 "unclassified_tensor_preview": extra_names[:24],
-                "reference_specific_tensor_count": len(reference_specific),
-                "reference_specific_tensor_names": reference_specific[:24],
-                "token_refiner_is_text_conditioning": True,
+                "literal_reference_image_name_hits": literal_name_hits[:24],
+                "literal_name_hits_are_not_variant_evidence": True,
             },
-            "shape_contract": {"matches_current_fl2va_dimensions": not shape_mismatches and block_ids == set(range(50)), "mismatch_count": len(shape_mismatches), "mismatch_preview": shape_mismatches[:12], "global_shapes": shape_report},
-            "ref2va_verdict": (
-                "NO_REF2VA_SPECIFIC_TENSORS_FOUND"
-                if not reference_specific else "REFERENCE_IMAGE_TENSORS_FOUND_REVIEW_REQUIRED"
-            ),
-            "next_step": "Review the full tensor inventory; then compare REF2VA image-conditioning flow with the engine's FL2VA keyframe path.",
-            "note": "The token_refiner tensors belong to ordinary text conditioning. Their names do not identify REF2VA. A matching FL2VA tensor layout alone cannot prove REF2VA behavior.",
-        }
-    finally:
+            "shape_contract": {
+                "matches_current_engine_dimensions": not shape_mismatches and block_ids == set(range(50)),
+                "mismatch_count": len(shape_mismatches),
+                "mismatch_preview": shape_mismatches[:12],
+                "global_shapes": shape_report,
+            },
+            "official_minimax_ref2va_reference": {
+                "source": "MiniMax-AI/MiniMax-H3, Ref2VA/transformer/config.json",
+                "model_class": "MiniMaxH3DiTModel",
+                "hidden_size": 5376,
+                "num_layers": 50,
+                "token_refiner_num_layers": 2,
+                "num_attention_heads": 56,
+                "attention_head_dim": 128,
+                "ffn_hidden_size": 14336,
+                "latents_dim": 24,
+                "audio_latents_dim": 32,
+                "patch_size": [1, 2, 2],
+                "text_dim": 5120,
+                "timestep_input_dim": 256,
+                "adaln_out_features": 96768,
+                "final_adaln_out_features": 10752,
+                "rope_inv_freq_len": 16,
+                "supported_references": {
+                    "images_max": 9,
+                    "videos_max": 3,
+                    "audio_max": 3,
+                    "mixed_files_max": 12,
+                },
+            },
+            "official_variant_identity": {
+                "status": "UNVERIFIED",
+                "original_hf_ref2va_tensor_keys": 535,
+                "original_hf_fl2va_tensor_keys": 535,
+                "original_hf_key_sets_identical": True,
+                "reason": "The official FL2VA and Ref2VA safetensors indexes have identical parameter names. Variant identity is in the learned weight values/partition, not a unique tensor-name prefix. This 532-tensor pruned GGUF layout cannot be variant-certified by names or dimensions.",
+                "filename_contains_ref2va_hint": "ref2va" in path.name.lower(),
+                "filename_is_not_cryptographic_proof": True,
+            },
+            "ref2va_verdict": "UNVERIFIED_VARIANT_WEIGHTS",
+            "next_step": "Implement the official Ref2VA conditioning path separately: Qwen3-VL multimodal presentation plus VAE reference rows for images/videos/audio, packed before target audio/video rows. Do not treat the FL2VA keyframe path as equivalent.",
+            "note": "A successful current-loader preflight proves only that block descriptors can be constructed. It does not prove that these are the Ref2VA learned weights or that Ref2VA conditioning is implemented.",
+        }    finally:
         gguf.close()
 
 
