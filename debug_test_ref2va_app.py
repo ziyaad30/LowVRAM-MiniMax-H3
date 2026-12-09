@@ -17,6 +17,7 @@ from pathlib import Path
 from flask import Flask, jsonify, render_template_string, request
 
 from engine.h3_stream_linear import GGUF
+from engine.model import StandaloneH3Model
 
 app = Flask(__name__)
 _lock = threading.Lock()
@@ -51,7 +52,7 @@ footer{color:#697589;text-align:center;font-size:10px;margin:20px}
 </main>
 <script>
 const pathEl=document.getElementById('path'),run=document.getElementById('run'),stage=document.getElementById('stage'),out=document.getElementById('result');
-const saved=localStorage.getItem('h3_ref2va_checkpoint_path');if(saved)pathEl.value=saved;
+const saved=localStorage.getItem('h3_ref2va_checkpoint_path');pathEl.value=saved||'C:\\\\Users\\\\User\\\\PycharmProjects\\\\pythonProject\\\\models\\\\diffusion_models\\\\minimax_h3_ref2va_pruned-Q3_K.gguf';
 pathEl.addEventListener('input',()=>localStorage.setItem('h3_ref2va_checkpoint_path',pathEl.value));
 async function refresh(){try{const r=await fetch('/api/state',{cache:'no-store'}),s=await r.json();stage.textContent=s.stage||s.status;if(s.status==='running'){setTimeout(refresh,500);return;}run.disabled=false;if(s.result)out.textContent=JSON.stringify(s.result,null,2);else if(s.error)out.textContent=JSON.stringify({status:'FAILED',error:s.error},null,2);}catch(e){stage.textContent='Status unavailable';}}
 run.onclick=async()=>{const p=pathEl.value.trim();if(!p){out.textContent='Enter the GGUF path.';return;}run.disabled=true;out.textContent='Inspecting GGUF header and tensor inventory…';stage.textContent='Starting';try{const r=await fetch('/api/inspect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:p})});const d=await r.json();if(!r.ok)throw Error(d.error||'Could not start inspection');refresh();}catch(e){run.disabled=false;out.textContent=e.message;stage.textContent='Failed';}};
@@ -104,6 +105,37 @@ def inspect_checkpoint(path_text: str) -> dict:
                 if any(prefix + suffix not in names for suffix in block_required):
                     missing_blocks += 1
         fl2va_contract = not missing_global and block_ids == set(range(50)) and missing_blocks == 0
+        expected_shapes = {
+            "adaln_t_table": (6, 5376), "rope.inv_freq": (16,),
+            "condition_proj.weight": (5376, 5120), "condition_proj.bias": (5376,),
+            "video_patch_proj.weight": (5376, 96), "video_patch_proj.bias": (5376,),
+            "audio_patch_proj.weight": (5376, 32), "audio_patch_proj.bias": (5376,),
+            "final_layer.norm.weight": (5376,),
+            "final_layer.video_out.weight": (96, 5376), "final_layer.video_out.bias": (96,),
+            "final_layer.audio_out.weight": (32, 5376), "final_layer.audio_out.bias": (32,),
+        }
+        shape_mismatches = []
+        shape_report = {}
+        for tensor_name, expected_shape in expected_shapes.items():
+            actual_shape = tuple(tensors[tensor_name].dims) if tensor_name in tensors else None
+            shape_report[tensor_name] = {"actual": actual_shape, "expected": expected_shape, "match": actual_shape == expected_shape}
+            if actual_shape != expected_shape:
+                shape_mismatches.append(tensor_name)
+        block_shapes = {"norm1.weight": (5376,), "norm2.weight": (5376,), "attn.q_norm.weight": (128,), "attn.k_norm.weight": (128,), "attn.qkv_proj.weight": (5376, 21504), "attn.out_proj.weight": (7168, 5376), "mlp.fc1.weight": (5376, 28672), "mlp.fc2.weight": (14336, 5376), "adaln_proj.linear.weight": (5376, 32256), "adaln_proj.linear.bias": (5376,)}
+        for block_index in range(50):
+            for suffix, expected_shape in block_shapes.items():
+                tensor_name = f"blocks.{block_index}.{suffix}"
+                actual_shape = tuple(tensors[tensor_name].dims) if tensor_name in tensors else None
+                if actual_shape != expected_shape:
+                    shape_mismatches.append(tensor_name)
+        refiner_shapes = {k: v for k, v in block_shapes.items() if not k.startswith("adaln_proj")}
+        for block_index in range(2):
+            for suffix, expected_shape in refiner_shapes.items():
+                tensor_name = f"token_refiner.blocks.{block_index}.{suffix}"
+                actual_shape = tuple(tensors[tensor_name].dims) if tensor_name in tensors else None
+                if actual_shape != expected_shape:
+                    shape_mismatches.append(tensor_name)
+        
         ref_terms = [n for n in names if any(k in n.lower() for k in ("ref", "reference", "image", "condition"))]
         return {
             "status": "INSPECTED",
@@ -123,8 +155,9 @@ def inspect_checkpoint(path_text: str) -> dict:
                 "missing_global_preview": missing_global[:8],
             },
             "reference_related_tensor_names": ref_terms[:12],
+            "shape_contract": {"matches_current_fl2va_dimensions": not shape_mismatches and block_ids == set(range(50)), "mismatch_count": len(shape_mismatches), "mismatch_preview": shape_mismatches[:12], "global_shapes": shape_report},
             "ref2va_verdict": "NOT_CLASSIFIED",
-            "next_step": "Review this fingerprint and establish the REF2VA-specific architecture before loading LoRAs or attempting inference.",
+            "next_step": "Run current FL2VA model-loader preflight after reviewing tensor dimensions.",
             "note": "The current engine's known contract is FL2VA. This inspection does not certify REF2VA compatibility.",
         }
     finally:
