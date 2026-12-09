@@ -39,7 +39,7 @@ h1{font-size:22px;margin:0}.sub{color:var(--muted);font-size:12px}.layout{displa
 h2{font-size:12px;letter-spacing:1px;margin:0 0 13px;color:#f3c4df}.muted{color:var(--muted);font-size:12px}
 label{display:block;color:#b9c5d5;font-size:11px;letter-spacing:.5px;margin:12px 0 5px}
 input,textarea{width:100%;background:var(--panel2);border:1px solid #344258;color:var(--text);border-radius:9px;padding:11px;font:inherit}
-textarea{min-height:84px;resize:vertical}.fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+textarea{min-height:84px;resize:vertical}.fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.lora-section{margin-top:20px;padding-top:17px;border-top:1px solid var(--line)}.lora-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}.lora-heading h2{margin:0}.lora-grid{display:grid;grid-template-columns:1fr;gap:11px}.lora-card{min-width:0;padding:14px;background:var(--panel2);border:1px solid #2c394d;border-radius:11px}.lora-card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}.lora-card-title{font-size:12px;font-weight:800;letter-spacing:.7px;color:#f3c4df}.lora-card-tag{font-size:10px;color:var(--green);border:1px solid #315846;border-radius:20px;padding:2px 8px}.lora-card label{margin:8px 0 5px}.lora-card input[type=text]{font-size:12px;letter-spacing:0}.lora-strength{max-width:170px}.lora-strength input{padding:9px 10px}
 button{border:0;border-radius:9px;padding:11px 16px;font-weight:800;cursor:pointer;background:linear-gradient(100deg,#d94f9a,#f18ac4);color:#260d1d}
 button:disabled{opacity:.45;cursor:wait}.secondary{background:#202b3b;color:#dbe5f2;border:1px solid #3a4960}.danger{background:#49242a;color:#ffd7d7;border:1px solid #754047}
 .actions{display:flex;gap:9px;align-items:center;margin-top:15px;flex-wrap:wrap}
@@ -58,23 +58,22 @@ video,audio{width:100%;margin-top:10px}#result{display:none}.pill{display:inline
 <div class="muted">Images retain their own aspect ratios. Scalerack Magic Kernel Sharp v2021 prepares each image once; the same RGB pixels feed Qwen vision and the H3 video VAE.</div>
 <label for="images">ADD REFERENCE IMAGES</label><input id="images" type="file" accept="image/*" multiple>
 <div id="previews"></div>
-<div class="notice">This is the separate REF2VA image-reference path, not FL2VA first-frame I2V. Reference videos and reference audio are not enabled yet.</div>
-<label for="prompt">VIDEO GENERATION PROMPT</label><textarea id="prompt" placeholder="Describe the video you want to generate…"></textarea>
-<div class="fields">
-<div><label for="width">WIDTH</label><input id="width" type="number" value="256" min="32" step="32"></div>
-<div><label for="height">HEIGHT</label><input id="height" type="number" value="480" min="32" step="32"></div>
-<div><label for="frames">FRAMES</label><input id="frames" type="number" value="5" min="5" step="17"></div>
-<div><label for="fps">FPS</label><input id="fps" type="number" value="24" min="1" step="1"></div>
-<div><label for="steps">STEPS</label><input id="steps" type="number" value="4" min="1" step="1"></div>
-<div><label for="seed">SEED</label><input id="seed" type="number" value="42" min="0" step="1"></div>
+<div class="notice">This is the separate REF2VA image-reference path, not FL2VA first-frame I2V. Reference videos and refe<div class="lora-section">
+<div class="lora-heading"><h2>LoRA ADAPTERS</h2><span class="muted">Independent paths and strengths · clear a path to disable</span></div>
+<div class="lora-grid">
+<div class="lora-card">
+<div class="lora-card-head"><span class="lora-card-title">REF2V TURBO</span><span class="lora-card-tag">ADAPTER 01</span></div>
+<label for="turbo_lora_path">TURBO LORA FILE</label>
+<input id="turbo_lora_path" type="text" value="C:\Users\User\PycharmProjects\pythonProject\models\loras\minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors">
+<div class="lora-strength"><label for="turbo_lora_strength">TURBO STRENGTH</label><input id="turbo_lora_strength" type="number" value="1.0" min="0" max="4" step="0.05"></div>
 </div>
-<div class="fields">
-<div><label for="turbo_lora_path">REF2V TURBO LORA PATH <span class="muted">(clear to disable)</span></label>
-<input id="turbo_lora_path" type="text" value="C:\Users\User\PycharmProjects\pythonProject\models\loras\minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors"></div>
-<div><label for="turbo_lora_strength">TURBO STRENGTH</label><input id="turbo_lora_strength" type="number" value="1.0" min="0" max="4" step="0.05"></div>
-<div><label for="mystic_lora_path">MYSTIC V5 REF2VA LORA PATH <span class="muted">(clear to disable)</span></label>
-<input id="mystic_lora_path" type="text" value="C:\Users\User\PycharmProjects\pythonProject\models\loras\Mystic-V5-ref2va.safetensors"></div>
-<div><label for="mystic_lora_strength">MYSTIC STRENGTH</label><input id="mystic_lora_strength" type="number" value="1.0" min="0" max="4" step="0.05"></div>
+<div class="lora-card">
+<div class="lora-card-head"><span class="lora-card-title">MYSTIC V5 · REF2VA</span><span class="lora-card-tag">ADAPTER 02</span></div>
+<label for="mystic_lora_path">MYSTIC LORA FILE</label>
+<input id="mystic_lora_path" type="text" value="C:\Users\User\PycharmProjects\pythonProject\models\loras\Mystic-V5-ref2va.safetensors">
+<div class="lora-strength"><label for="mystic_lora_strength">MYSTIC STRENGTH</label><input id="mystic_lora_strength" type="number" value="1.0" min="0" max="4" step="0.05"></div>
+</div>
+</div>
 </div>
 <div class="actions"><button id="run">GENERATE WITH REF2VA</button><button id="cancel" class="danger" disabled>CANCEL</button><span class="muted" id="image-count">0 / 9 images</span></div>
 </section>
