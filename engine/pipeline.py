@@ -76,6 +76,7 @@ class H3Pipeline:
         sampler: str = "res_multistep",
         trim_working_set: bool = True,
         trim_interval_blocks: int = 10,
+        keep_hidden_on_cuda: bool = False,
         image_path: str | Path | None = None,
         progress_callback: Callable[[int, int], None] | None = None,
     ) -> dict:
@@ -124,6 +125,7 @@ class H3Pipeline:
                 keyframes=keyframes,
                 trim_working_set=trim_working_set,
                 trim_interval_blocks=trim_interval_blocks,
+                keep_hidden_on_cuda=keep_hidden_on_cuda,
                 progress_callback=report_progress,
             )
         finally:
