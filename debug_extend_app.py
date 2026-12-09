@@ -86,7 +86,7 @@ video{width:100%;max-height:520px;background:#000}
 <div><label>Mystic-V5 strength</label><input id="mystic_strength" type="number" value="0.9" min="0" max="2" step="0.05"></div>
 <div><label>Seed</label><input id="seed" type="number" value="42" step="1"></div>
 </div>
-<p class="muted">Euler sampler · 24 fps · source resolution · Windows working-set trim every 10 transformer blocks. The app uses a 39-frame (1.625s) guide when available, otherwise 22 frames (~0.92s), and adds 34 frames (~1.42s) per run.</p>
+<p class="muted">Euler sampler · 24 fps · source resolution · Windows working-set trim every 10 transformer blocks. The app encodes only the final 22 frames (~0.92s, native H3 temporal grid), offloads the video VAE before encoding audio on CPU, and adds 34 frames (~1.42s) per run.</p>
 <button id="run">Extend video</button><button id="cancel" disabled>Cancel</button>
 </div>
 <div class="panel">
@@ -239,7 +239,7 @@ def _prepare_reference(source: Path) -> dict:
     if source_frames < 22:
         raise ValueError("Source must contain at least 22 frames (~0.92 seconds).")
 
-    guide_frames = 39 if source_frames >= 39 else 22
+    guide_frames = 22  # Native H3 minimum guide: 5 + 17 frames (~0.92 s).
     window_frames = guide_frames + NEW_FRAMES
     guide_seconds = guide_frames / FPS
     start = max(0.0, (source_frames - guide_frames) / FPS)
