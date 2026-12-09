@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import gc
+import math
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -81,8 +82,10 @@ class Ref2VAPipeline:
             raise ValueError("Frame count must be 5 + 17*n (5, 22, 39, 56, ...).")
         if steps < 1:
             raise ValueError("At least one denoising evaluation is required.")
-        if fps <= 0:
-            raise ValueError("FPS must be positive.")
+        if not math.isfinite(float(fps)) or fps <= 0:
+            raise ValueError("FPS must be a positive finite number.")
+        if seed < 0:
+            raise ValueError("Seed must be a non-negative integer.")
 
         with self._lock:
             if self._active:
