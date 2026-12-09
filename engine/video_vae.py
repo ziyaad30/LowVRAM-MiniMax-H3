@@ -257,7 +257,12 @@ class H3ImageConditionEncoder:
 
             moments = []
             clip_length = int(self.model.clip_length)
-            for start in range(0, frame_count, clip_length):
+            total_clips = (frame_count + clip_length - 1) // clip_length
+            for clip_index, start in enumerate(range(0, frame_count, clip_length), start=1):
+                print(
+                    f"[H3 AV Guide] Video-VAE temporal chunk {clip_index}/{total_clips}",
+                    flush=True,
+                )
                 clip = x[:, :, start:start + clip_length]
                 short = clip_length - clip.shape[2]
                 if short > 0:
