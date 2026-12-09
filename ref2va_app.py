@@ -6,6 +6,7 @@ Open: http://127.0.0.1:7869
 from __future__ import annotations
 
 import io
+import math
 import threading
 import time
 from pathlib import Path
@@ -261,7 +262,7 @@ def run():
             raise ValueError("Width and height must be multiples of 32.")
         if frames < 5 or (frames - 5) % 17:
             raise ValueError("Frames must be 5 + 17*n (5, 22, 39, ...).")
-        if fps <= 0 or steps < 1 or seed < 0:
+        if not math.isfinite(fps) or fps <= 0 or steps < 1 or seed < 0:
             raise ValueError("FPS and steps must be positive; seed must be non-negative.")
         images = []
         for upload in uploads:
