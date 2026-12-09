@@ -57,7 +57,7 @@ class Ref2VAImageTests(unittest.TestCase):
         self.assertEqual(layout["audio_segment"], (37, 43))
         self.assertEqual(layout["target_video_segment"], (43, 51))
         self.assertTrue(torch.equal(layout["token_tags"][:5], tags))
-        self.assertTrue(torch.all(layout["token_tags"][5:] == 0))
+        self.assertTrue(torch.all(layout["token_tags"][5:37] == 0))\n        self.assertTrue(torch.all(layout["token_tags"][37:43] == 2))\n        self.assertTrue(torch.all(layout["token_tags"][43:] == 0))
 
 
 if __name__ == "__main__":
