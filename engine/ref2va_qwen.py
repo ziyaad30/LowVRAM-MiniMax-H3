@@ -223,7 +223,7 @@ def run_ref2va_qwen_image_test(
     # image chunk must fit in one decode micro-batch so layer-output capture
     # returns every image position, not merely the final 504-row slice.
     qwen_gpu_layers = 25
-    capture_batch = 4096
+    capture_batch = 2048
     llm = Llama(
         model_path=str(model_path), n_ctx=4096,
         n_batch=capture_batch, n_ubatch=capture_batch,
