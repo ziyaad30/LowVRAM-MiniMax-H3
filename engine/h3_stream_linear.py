@@ -48,12 +48,9 @@ from numba import config, njit, prange, set_num_threads
 # CONFIGURATION
 # ============================================================
 
-DEFAULT_GGUF = os.environ.get(
-    "H3_MODEL_PATH",
-    os.path.join(
-        os.path.dirname(os.path.dirname(__file__)),
-        "models", "diffusion_models", "minimax_h3_fl2va_pruned-Q3_K.gguf",
-    ),
+DEFAULT_GGUF = os.path.join(
+    os.path.dirname(os.path.dirname(__file__)),
+    "models", "diffusion_models", "minimax_h3_fl2va_pruned-Q3_K.gguf",
 )
 
 TYPE_F32 = 0
