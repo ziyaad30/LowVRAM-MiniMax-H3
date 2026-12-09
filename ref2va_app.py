@@ -58,7 +58,17 @@ video,audio{width:100%;margin-top:10px}#result{display:none}.pill{display:inline
 <div class="muted">Images retain their own aspect ratios. Scalerack Magic Kernel Sharp v2021 prepares each image once; the same RGB pixels feed Qwen vision and the H3 video VAE.</div>
 <label for="images">ADD REFERENCE IMAGES</label><input id="images" type="file" accept="image/*" multiple>
 <div id="previews"></div>
-<div class="notice">This is the separate REF2VA image-reference path, not FL2VA first-frame I2V. Reference videos and refe<div class="lora-section">
+<div class="notice">This is the separate REF2VA image-reference path, not FL2VA first-frame I2V. Reference videos and reference audio are not enabled yet.</div>
+<label for="prompt">VIDEO GENERATION PROMPT</label><textarea id="prompt" placeholder="Describe the video you want to generate…"></textarea>
+<div class="fields">
+<div><label for="width">WIDTH</label><input id="width" type="number" value="256" min="32" step="32"></div>
+<div><label for="height">HEIGHT</label><input id="height" type="number" value="480" min="32" step="32"></div>
+<div><label for="frames">FRAMES</label><input id="frames" type="number" value="5" min="5" step="17"></div>
+<div><label for="fps">FPS</label><input id="fps" type="number" value="24" min="1" step="1"></div>
+<div><label for="steps">STEPS</label><input id="steps" type="number" value="4" min="1" step="1"></div>
+<div><label for="seed">SEED</label><input id="seed" type="number" value="42" min="0" step="1"></div>
+</div>
+<div class="lora-section">
 <div class="lora-heading"><h2>LoRA ADAPTERS</h2><span class="muted">Independent paths and strengths · clear a path to disable</span></div>
 <div class="lora-grid">
 <div class="lora-card">
