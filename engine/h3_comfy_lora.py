@@ -69,7 +69,7 @@ class H3ComfyTurboLoRA:
             unexpected = sorted(actual - expected)
             if missing or unexpected:
                 raise ValueError(
-                    "Official ComfyUI Turbo LoRA inventory mismatch: "
+                    "ComfyUI fused Turbo LoRA inventory mismatch: "
                     f"expected {len(expected)} tensors, found {len(actual)}; "
                     f"missing={missing[:6]}, unexpected={unexpected[:6]}"
                 )
