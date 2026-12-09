@@ -232,6 +232,31 @@ footer{text-align:center;color:#5e6879;font-size:9px;padding:23px 0 0;letter-spa
 const $=id=>document.getElementById(id);
 const form=$('generationForm');
 let pollTimer=null,previewUrl=null,lastResultKey=null;
+const STORAGE_KEY='h3_proto_generation_settings_v1';
+const persistedFields=['prompt','width','height','frames','fps','steps','seed','sampler','loraPath','loraStrength','mysticPath','mysticStrength'];
+function saveSettings(){
+ try{
+  const values={};
+  for(const id of persistedFields)values[id]=$(id).value;
+  localStorage.setItem(STORAGE_KEY,JSON.stringify(values));
+ }catch(error){console.warn('Could not save generation settings:',error);}
+}
+function restoreSettings(){
+ try{
+  const raw=localStorage.getItem(STORAGE_KEY);
+  if(!raw)return;
+  const values=JSON.parse(raw);
+  if(!values||typeof values!=='object'||Array.isArray(values))return;
+  for(const id of persistedFields){
+   if(typeof values[id]==='string')$(id).value=values[id];
+  }
+ }catch(error){console.warn('Could not restore generation settings:',error);}
+}
+restoreSettings();
+for(const id of persistedFields){
+ $(id).addEventListener('input',saveSettings);
+ $(id).addEventListener('change',saveSettings);
+}
 const clock=s=>{s=Math.max(0,Math.floor(Number(s)||0));return [Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(v=>String(v).padStart(2,'0')).join(':')};
 function setProgress(value){const p=Math.max(0,Math.min(100,Number(value)||0));$('progressFill').style.width=p+'%';$('progressPercent').textContent=Math.round(p)+'%';}
 function setBusy(busy){$('generateButton').disabled=busy;$('cancelButton').disabled=!busy;$('generateButton').textContent=busy?'GENERATING…':'GENERATE VIDEO + AUDIO';}
