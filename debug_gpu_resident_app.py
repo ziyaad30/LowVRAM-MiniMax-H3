@@ -13,6 +13,7 @@ from flask import Flask, jsonify, render_template_string, request, send_file
 
 from management.settings import SETTINGS
 from engine.pipeline import H3Pipeline
+from engine.h3_transformer_ops import validate_triton_attention
 
 ROOT = Path(__file__).resolve().parent
 app = Flask(__name__)
@@ -119,6 +120,11 @@ def _run_job(args: dict) -> None:
             )
 
     try:
+        triton_parity = None
+        if args["mode"] == "triton":
+            with _lock:
+                _state.update(stage="Triton parity check", completed=0, total=0)
+            triton_parity = validate_triton_attention()
         result = pipeline.generate(
             prompt=args["prompt"],
             width=args["width"],
@@ -139,6 +145,7 @@ def _run_job(args: dict) -> None:
                 stage="Complete",
                 result={
                     "mode": args["mode"],
+                    "triton_parity": triton_parity,
                     "sampler_seconds": result["elapsed_seconds"],
                     "wall_seconds": round(time.perf_counter() - started, 2),
                     "dimensions": f'{result["width"]}x{result["height"]}',
