@@ -227,18 +227,24 @@ def run_ref2va_qwen_image_test(prompt: str, prepared_images: list[Any]) -> dict[
             raise RuntimeError("Qwen GGUF has no tokenizer.chat_template metadata.")
         try:
             import jinja2
+            from jinja2.ext import loopcontrols
             from jinja2.sandbox import ImmutableSandboxedEnvironment
             from llama_cpp.llama_chat_format import Jinja2ChatFormatter
             env = ImmutableSandboxedEnvironment(
                 loader=jinja2.BaseLoader(),
                 trim_blocks=True,
                 lstrip_blocks=True,
-                extensions=[jinja2.ext.loopcontrols],
+                extensions=[loopcontrols],
             )
             template = env.from_string(template_text)
             media_url = "ref2va-local-image://reference"
-            parts = [{"type": "text", "text": prompt}]
-            parts.extend({"type": "image_url", "image_url": media_url} for _ in prepared_images)
+            # Match the earlier H3 REF2VA presentation: label each image in
+            # order, attach its image chunk, then append the user's generation prompt.
+            parts = []
+            for image_index, _ in enumerate(prepared_images, start=1):
+                parts.append({"type": "text", "text": f"<Picture {image_index}>:"})
+                parts.append({"type": "image_url", "image_url": media_url})
+            parts.append({"type": "text", "text": prompt})
             converted = []
             for part in parts:
                 if part.get("type") == "image_url":
