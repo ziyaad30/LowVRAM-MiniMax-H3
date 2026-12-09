@@ -1,13 +1,13 @@
 """MiniMax H3 REF2VA checkpoint investigation tool.
 
-This is deliberately a checkpoint-only first stage. The current standalone
-current loader is FL2VA-derived; this tool fingerprints a candidate GGUF and reports
-whether it matches that known contract. It does not pretend that an FL2VA
-match proves REF2VA compatibility.
+This is a checkpoint-only investigation tool. The current loader is FL2VA-derived;
+this app compares the candidate GGUF with that structural contract and the official
+MiniMax-H3 REF2VA architecture. It does not treat a layout match as variant proof.
 Run: python debug_test_ref2va_app.py
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import threading
@@ -231,6 +231,32 @@ def inspect_checkpoint(path_text: str) -> dict:
         gguf.close()
 
 
+
+_KNOWN_REF2VA_GGUF_SHA256 = "1e93db3b88177c2ea459bcc86bed45c98e60dd39447306ce65680b590045559"
+_KNOWN_REF2VA_GGUF_NAME = "minimax_h3_ref2va_pruned-Q3_K.gguf"
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    total = path.stat().st_size
+    processed = 0
+    next_report = 512 * 1024 * 1024
+    with path.open("rb") as handle:
+        while True:
+            chunk = handle.read(16 * 1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
+            processed += len(chunk)
+            if processed >= next_report:
+                with _lock:
+                    _state.update(
+                        stage=f"Verifying published REF2VA file hash · {processed // (1024 * 1024)} / {total // (1024 * 1024)} MiB"
+                    )
+                next_report += 512 * 1024 * 1024
+    return digest.hexdigest()
+
+
 def _worker(path: str):
     try:
         result = inspect_checkpoint(path)
@@ -251,6 +277,23 @@ def _worker(path: str):
                 "status": "FAILED",
                 "error": f"{type(preflight_error).__name__}: {preflight_error}",
                 "sampling_executed": False,
+            }
+
+        if Path(path).name.lower() == _KNOWN_REF2VA_GGUF_NAME.lower():
+            with _lock:
+                _state.update(stage="Verifying published REF2VA GGUF file identity")
+            actual_sha256 = _sha256_file(Path(path))
+            result["published_gguf_identity"] = {
+                "source": "unsloth/MiniMax-H3-GGUF",
+                "expected_sha256": _KNOWN_REF2VA_GGUF_SHA256,
+                "actual_sha256": actual_sha256,
+                "matches_published_ref2va_q3_k": actual_sha256 == _KNOWN_REF2VA_GGUF_SHA256,
+                "note": "A matching hash verifies this exact published community Ref2VA Q3_K GGUF file; it does not make the GGUF an official MiniMax release.",
+            }
+        else:
+            result["published_gguf_identity"] = {
+                "status": "NOT_CHECKED",
+                "note": "Automatic source-hash verification is configured for the known minimax_h3_ref2va_pruned-Q3_K.gguf filename only.",
             }
         with _lock:
             _state.update(status="complete", stage="Inspection complete", result=result, error=None)
