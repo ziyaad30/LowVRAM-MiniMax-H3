@@ -201,7 +201,8 @@ def run():
         prompt = request.form.get("prompt", "").strip()
         if not prompt:
             raise ValueError("Enter a prompt.")
-        lora_value = request.form.get("lora_path", "").strip()\n        lora_path = Path(lora_value).expanduser() if lora_value else DEFAULT_LORA
+        lora_value = request.form.get("lora_path", "").strip()
+        lora_path = Path(lora_value).expanduser() if lora_value else DEFAULT_LORA
         if not lora_path.is_absolute():
             lora_path = (ROOT / lora_path).resolve()
         if not lora_path.is_file():
