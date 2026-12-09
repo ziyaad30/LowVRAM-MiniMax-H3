@@ -74,4 +74,11 @@ def encode_ref2va_conditioning(
         return result, token_tags.cpu().long(), report
     finally:
         del matrix, mean_in, std_in, mean_out, std_out, sink_out
+        if "hidden" in locals():
+            del hidden
+        if "conditioning" in locals():
+            del conditioning
         gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+            torch.cuda.empty_cache()
