@@ -7,6 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
+import numpy as np
 import torch
 
 from .audio_vae import H3AudioDecoder
@@ -14,6 +15,7 @@ from .media import mux_video_audio
 from .model import GenerationCancelled, StandaloneH3Model
 from .text_encoder import encode_prompt
 from .video_vae import H3ImageConditionEncoder, H3VideoDecoder
+from .audio_vae_encoder import H3AudioEncoder
 
 
 class H3Pipeline:
@@ -83,6 +85,9 @@ class H3Pipeline:
         mystic_lora_path: str | Path | None = None,
         mystic_lora_strength: float = 0.9,
         image_path: str | Path | None = None,
+        guide_video_frames: np.ndarray | None = None,
+        guide_audio_path: str | Path | None = None,
+        guide_frame_index: int = 0,
         progress_callback: Callable[[int, int], None] | None = None,
     ) -> dict:
         if self._cancel_event.is_set():
@@ -123,6 +128,41 @@ class H3Pipeline:
                 image_encoder.close()
         if self._cancel_event.is_set():
             raise GenerationCancelled("Generation cancelled after I2V image encoding.")
+        if (guide_video_frames is None) != (guide_audio_path is None):
+            raise ValueError("Video and audio guide inputs must be supplied together.")
+        if guide_video_frames is not None:
+            if not isinstance(guide_video_frames, np.ndarray) or guide_video_frames.ndim != 4:
+                raise ValueError("guide_video_frames must be RGB [T,H,W,3].")
+            guide_count = int(guide_video_frames.shape[0])
+            if guide_frame_index < 0 or guide_frame_index + guide_count > frames:
+                raise ValueError("The synchronized AV guide does not fit inside the target frame range.")
+            guide_encoder = H3ImageConditionEncoder(self.video_vae_path)
+            audio_encoder = H3AudioEncoder(self.audio_vae_path)
+            try:
+                guide_video_latent = guide_encoder.encode_video_frames(
+                    guide_video_frames, width, height
+                )
+                expected_audio_tokens = round(guide_count / float(fps) * 40.0)
+                guide_audio_latent = audio_encoder.encode_wav(
+                    guide_audio_path, expected_tokens=expected_audio_tokens
+                )
+            finally:
+                guide_encoder.close()
+                audio_encoder.close()
+            keyframes.append({
+                "latent": guide_video_latent,
+                "audio_latent": guide_audio_latent,
+                "resolved_frame_index": int(guide_frame_index),
+            })
+            print(
+                "[H3 AV Guide] Synchronized video/audio guide ready: "
+                f"{tuple(guide_video_latent.shape)} + {tuple(guide_audio_latent.shape)} "
+                f"at frame {guide_frame_index}.",
+                flush=True,
+            )
+            del guide_video_latent, guide_audio_latent
+        if self._cancel_event.is_set():
+            raise GenerationCancelled("Generation cancelled after AV guide encoding.")
         model = self._get_model()
         def report_progress(completed: int, total: int) -> None:
             if self._cancel_event.is_set():
