@@ -38,7 +38,17 @@ def encode_ref2va_conditioning(
         SETTINGS.clip_projection_path
     )
     try:
-        hidden = hidden.float().contiguous()
+        # Qwen has already been closed, so use the now-free CUDA device for
+        # the small ClipProj matrix multiply, then return CPU conditioning to
+        # the streamed REF2VA transformer.
+        device = torch.device("cuda") if torch.cuda.is_available() else torch.device("cpu")
+        hidden = hidden.to(device=device, dtype=torch.float32).contiguous()
+        matrix = matrix.to(device=device, dtype=torch.float32).contiguous()
+        mean_in = mean_in.to(device=device)
+        std_in = std_in.to(device=device)
+        mean_out = mean_out.to(device=device)
+        std_out = std_out.to(device=device)
+        sink_out = sink_out.to(device=device)
         conditioning = ((hidden - mean_in) / std_in) @ matrix
         conditioning = conditioning * std_out + mean_out
         # Match the standalone H3 text encoder's learned sink-token handling.
@@ -59,7 +69,9 @@ def encode_ref2va_conditioning(
             "video": int((token_tags == 0).sum().item()),
             "text": int((token_tags == 1).sum().item()),
         }
-        return conditioning.cpu(), token_tags.cpu().long(), report
+        result = conditioning.cpu().contiguous()
+        report["clip_projection_device"] = str(device)
+        return result, token_tags.cpu().long(), report
     finally:
         del matrix, mean_in, std_in, mean_out, std_out, sink_out
         gc.collect()
