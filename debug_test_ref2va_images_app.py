@@ -16,6 +16,7 @@ from PIL import Image, UnidentifiedImageError
 
 from management.settings import SETTINGS
 from engine.ref2va_images import Ref2VAImageEncoder
+from engine.ref2va_qwen import inspect_ref2va_qwen_support
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 150 * 1024 * 1024
@@ -97,6 +98,7 @@ def _worker(images: list[tuple[str, bytes]]) -> None:
             "encoder": "H3 tiled video-VAE · posterior sample seed 42",
             "resize_policy": "aspect-preserving · no crop · no upscale · short edge capped at 2048 · nearest 32",
             "transformer_sampling": False,
+            "qwen3vl_vision_preflight": inspect_ref2va_qwen_support(),
             "references": results,
         }
         with _lock:
