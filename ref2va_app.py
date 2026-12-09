@@ -67,7 +67,7 @@ video,audio{width:100%;margin-top:10px}#result{display:none}.pill{display:inline
 <div><label for="seed">SEED</label><input id="seed" type="number" value="42" min="0" step="1"></div>
 </div>
 <label for="lora_path">REF2VA TURBO LORA PATH <span class="muted">(clear to disable)</span></label>
-<input id="lora_path" type="text" value="C:\\Users\\User\\PycharmProjects\\pythonProject\\models\\loras\\minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors">
+<input id="lora_path" type="text" value="C:\Users\User\PycharmProjects\pythonProject\models\loras\minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors">
 <label for="lora_strength">LORA STRENGTH</label><input id="lora_strength" type="number" value="1.0" min="0" max="4" step="0.05">
 <div class="actions"><button id="run">GENERATE WITH REF2VA</button><button id="cancel" class="danger" disabled>CANCEL</button><span class="muted" id="image-count">0 / 9 images</span></div>
 </section>
