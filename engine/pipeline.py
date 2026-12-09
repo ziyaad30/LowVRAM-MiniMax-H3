@@ -145,7 +145,6 @@ class H3Pipeline:
                 if torch.cuda.is_available():
                     torch.cuda.synchronize()
                     torch.cuda.empty_cache()
-                import gc
                 gc.collect()
 
             # Audio guide encoding is CPU-only and starts only after the video
