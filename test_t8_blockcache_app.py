@@ -9,7 +9,7 @@ from flask import jsonify, request
 
 from beta_app import app
 from engine.h3_engine import H3InferenceEngine
-from engine.t8_blockcache_test import get_t8_cache, install_t8_patch
+from engine.t8_blockcache_test import install_t8_patch
 
 CACHE = install_t8_patch(H3InferenceEngine)
 
@@ -64,6 +64,7 @@ def inject_t8_test_controls(response):
         return response
 
     html = response.get_data(as_text=True)
+    html = html.replace("LowVRAM MiniMax H3 · LoRA Beta", "LowVRAM MiniMax H3 · T8 BlockCache Test")
     controls = """
 <div class="field full" style="border:1px solid #475569;border-radius:10px;padding:12px;margin-top:8px">
   <label class="check-label"><input id="t8-enabled" type="checkbox" checked>
