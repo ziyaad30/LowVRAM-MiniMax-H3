@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id);
 let runtimeReady=false,previousState="idle",lastProgress=-1,lastLoggedBlock=-1,eta=0;
-const SETTINGS_KEY="lowvram-minimax-h3-settings";
+const SETTINGS_KEY="lowvram-minimax-h3-beta-settings";
 const settingIds=["prompt","width","height","duration","frames","fps","steps","seed","video_shift","audio_shift","sampler","trim_working_set","trim_interval_blocks","lora_path","lora_strength","mystic_lora_path","mystic_lora_strength"];
 function restoreSettings(){try{const saved=JSON.parse(localStorage.getItem(SETTINGS_KEY)||"{}");for(const id of settingIds){const el=$(id);if(!el||!(id in saved))continue;if(el.type==="checkbox")el.checked=!!saved[id];else el.value=saved[id];}if(!("duration" in saved)&&saved.frames&&saved.fps){$("duration").value=(Number(saved.frames)/Number(saved.fps)).toFixed(3);}}catch(e){log("Saved settings could not be restored.","error");}}
 function updateFrameCount(){const duration=Math.max(0.01,Number($("duration").value)||1),fps=Math.max(1,Number($("fps").value)||24),target=duration*fps,n=Math.max(0,Math.round((target-5)/17)),frames=5+17*n,actual=frames/fps;$("frames").value=frames;$("duration-note").textContent=frames+" frames · actual duration approx. "+actual.toFixed(2)+" seconds";}
