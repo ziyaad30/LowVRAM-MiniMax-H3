@@ -21,7 +21,7 @@ FFN = 14336
 
 # ComfyUI reference-tree targets and their fused matrix dimensions.
 TARGETS = {
-    "attn.qkv_proj": (INNER, INNER * 3),
+    "attn.qkv_proj": (HIDDEN, INNER * 3),
     "attn.out_proj": (INNER, HIDDEN),
     "mlp.fc1": (HIDDEN, FFN * 2),
     "mlp.fc2": (FFN, HIDDEN),
@@ -64,7 +64,7 @@ class H3ComfyTurboLoRA:
                     b_key = f"{base}.lora_B.weight"
                     alpha_key = f"{base}.alpha"
                     expected.update((a_key, b_key, alpha_key))
-                    specs[a_key] = None
+                    specs[a_key] = input_width
                     specs[b_key] = (output_width, input_width)
                     specs[alpha_key] = ()
 
@@ -82,11 +82,12 @@ class H3ComfyTurboLoRA:
             for key in sorted(expected):
                 shape = tuple(f.get_slice(key).get_shape())
                 if key.endswith(".lora_A.weight"):
-                    if len(shape) != 2 or shape[1] != (
-                        INNER if ".attn." in key else
-                        HIDDEN if ".mlp.fc1." in key else FFN
-                    ):
-                        raise ValueError(f"Invalid LoRA A shape: {key}={shape}")
+                    expected_input = specs[key]
+                    if len(shape) != 2 or shape[1] != expected_input:
+                        raise ValueError(
+                            f"Invalid LoRA A shape: {key}={shape}, "
+                            f"expected [rank,{expected_input}]"
+                        )
                     ranks.add(shape[0])
                 elif key.endswith(".lora_B.weight"):
                     wanted = specs[key]
