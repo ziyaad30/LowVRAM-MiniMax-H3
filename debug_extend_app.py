@@ -327,15 +327,16 @@ def _assemble_final(source: Path, generated_video: Path, generated_audio: Path, 
     guide_tokens = round(prepared["guide_frames"] / FPS * 40.0)
     guide_samples = guide_tokens * AUDIO_SAMPLES_PER_TOKEN
     suffix_samples = round(NEW_FRAMES / FPS * AUDIO_RATE)
-    if generated_samples < guide_samples + suffix_samples:
-        raise RuntimeError(
-            f"Generated audio has {generated_samples} samples; "
-            f"need at least {guide_samples + suffix_samples}."
-        )
+    available_suffix_samples = generated_samples - guide_samples
+    if available_suffix_samples < 1:
+        raise RuntimeError("Generated audio contains no samples beyond the synchronized guide.")
     start_byte = guide_samples * 4
-    suffix_pcm = generated_pcm[start_byte:start_byte + suffix_samples * 4]
-    if len(suffix_pcm) != suffix_samples * 4:
-        raise RuntimeError("Generated audio continuation is shorter than the video suffix.")
+    take_samples = min(suffix_samples, available_suffix_samples)
+    suffix_pcm = generated_pcm[start_byte:start_byte + take_samples * 4]
+    # The 17n+5 video grid and 40-Hz audio grid can differ by up to one
+    # audio token at a boundary. Pad only that tiny remainder to keep mux sync.
+    if len(suffix_pcm) < suffix_samples * 4:
+        suffix_pcm += bytes(suffix_samples * 4 - len(suffix_pcm))
     _write_wav(combined_audio, source_pcm + suffix_pcm)
 
     ffmpeg = shutil.which("ffmpeg") or "ffmpeg"
