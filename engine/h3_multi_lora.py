@@ -2,6 +2,20 @@
 from __future__ import annotations
 
 
+class H3NoOpBlock:
+    """No-op adapter for scopes absent from a particular checkpoint."""
+
+    print_diagnostics = False
+
+    @staticmethod
+    def add_qkv(x, output):
+        return output
+
+    @staticmethod
+    def add_linear(name, x, output):
+        return output
+
+
 class H3CombinedBlock:
     """Adds Turbo and Mystic deltas to the same streamed H3 projections."""
 
@@ -53,6 +67,8 @@ class H3CombinedLoRA:
             if self.mystic is not None and scope == "blocks" else None
         )
         if turbo_block is None and mystic_block is None:
+            if scope == "token_refiner" and self.mystic is not None:
+                return H3NoOpBlock()
             raise RuntimeError(f"No adapter available for H3 block {scope}:{index}")
         if turbo_block is None:
             return mystic_block
