@@ -32,7 +32,7 @@ _active_pipeline = None
 
 PAGE = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>H3 GPU-resident hidden-state test</title>
+<title>H3 Triton attention test</title>
 <style>
 body{font:15px Segoe UI,Arial;background:#10151d;color:#e8edf5;margin:28px auto;padding:0 18px;max-width:900px}
 .panel{background:#192331;border:1px solid #344255;border-radius:12px;padding:20px;margin:16px 0}
@@ -42,13 +42,13 @@ button:disabled{opacity:.5}pre{white-space:pre-wrap;overflow-wrap:anywhere;color
 video{width:100%;max-height:480px;background:#000}.muted{color:#9aabc0}
 .track{height:12px;background:#293647;border-radius:99px;overflow:hidden}.fill{height:100%;width:0;background:#7c9cff}
 </style></head><body>
-<h1>MiniMax H3 · GPU-resident hidden-state experiment</h1>
-<p class="muted">Separate diagnostic. Baseline keeps hidden states on CPU between blocks. Experimental mode transfers the packed hidden stream to CUDA once and keeps it there while blocks are staged one at a time. Windows RAM trimming remains enabled every 10 blocks.</p>
+<h1>MiniMax H3 · Triton attention experiment</h1>
+<p class="muted">Separate diagnostic. Baseline uses the existing PyTorch online-softmax attention. Experimental mode uses a Triton online-softmax kernel with full bidirectional context. The same streamed weights, transformer blocks and RAM trimming are retained.</p>
 <div class="panel">
 <h2>Test settings</h2>
 <form id="run">
 <label>Execution path
-<select name="mode"><option value="cpu">Baseline · CPU hidden states</option><option value="cuda">Experiment · GPU-resident hidden states</option></select></label><br>
+<select name="mode"><option value="torch">Baseline · PyTorch attention</option><option value="triton">Experiment · Triton attention</option></select></label><br>
 <label>Prompt <input name="prompt" size="58" value="A cinematic shot of a quiet coastal road at sunrise" required></label><br>
 <label>Width <input name="width" type="number" value="256" min="32" step="32"></label>
 <label>Height <input name="height" type="number" value="256" min="32" step="32"></label>
@@ -62,7 +62,7 @@ video{width:100%;max-height:480px;background:#000}.muted{color:#9aabc0}
 <div class="track"><div id="fill" class="fill"></div></div>
 <p class="muted"><span id="stage">Ready</span> · <span id="progress">0 / 0 blocks</span> · <span id="elapsed">00:00:00</span></p>
 </div>
-<div class="panel"><h2>Runtime / Triton</h2><pre id="runtime">Checking...</pre></div>
+<div class="panel"><h2>Runtime / Triton attention</h2><pre id="runtime">Checking...</pre></div>
 <div class="panel"><h2>Result and memory report</h2><pre id="report">No run yet.</pre></div>
 <div class="panel"><h2>Generated video</h2><video id="video" controls playsinline hidden></video></div>
 <script>
@@ -129,7 +129,8 @@ def _run_job(args: dict) -> None:
             seed=args["seed"],
             trim_working_set=True,
             trim_interval_blocks=10,
-            keep_hidden_on_cuda=args["mode"] == "cuda",
+            keep_hidden_on_cuda=False,
+            use_triton_attention=args["mode"] == "triton",
             progress_callback=on_progress,
         )
         with _lock:
@@ -179,7 +180,7 @@ def runtime():
     try:
         import triton
         info["python_triton"] = getattr(triton, "__version__", "installed")
-        info["triton_role"] = "Detected only; this benchmark isolates hidden-state residency and does not launch Triton kernels."
+        info["triton_role"] = "Triton attention kernel available for the experimental mode; baseline remains PyTorch."
     except Exception as exc:
         info["triton_error"] = f"{type(exc).__name__}: {exc}"
     try:
@@ -210,7 +211,7 @@ def run():
             "seed": int(data.get("seed", 42)),
             "fps": float(data.get("fps", 24)),
         }
-        if args["mode"] not in {"cpu", "cuda"}:
+        if args["mode"] not in {"torch", "triton"}:
             raise ValueError("Unknown execution mode.")
         if not args["prompt"]:
             raise ValueError("Enter a prompt.")
@@ -228,7 +229,7 @@ def run():
                 started=None, elapsed_seconds=0.0, result=None,
                 error=None, video_path=None,
             )
-        thread = threading.Thread(target=_run_job, args=(args,), daemon=True, name="h3-gpu-resident-test")
+        thread = threading.Thread(target=_run_job, args=(args,), daemon=True, name="h3-triton-attention-test")
         thread.start()
         return jsonify({"state": "queued"})
     except Exception as exc:
