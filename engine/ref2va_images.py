@@ -138,6 +138,8 @@ def build_ref2va_image_layout(
         raise ValueError(f"REF2VA checkpoint patch size must be {REFERENCE_PATCH}.")
     if min(target_latent_frames, target_latent_height, target_latent_width, target_audio_latents) < 1:
         raise ValueError("Target latent dimensions and audio length must be positive.")
+    if target_latent_frames % pt or target_latent_height % ph or target_latent_width % pw:
+        raise ValueError("Target latent dimensions must be divisible by the transformer patch.")
     if audio_channels != 2:
         raise ValueError("MiniMax H3 audio uses two channel rows.")
 
