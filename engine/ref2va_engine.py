@@ -34,6 +34,7 @@ from .h3_engine import (
 )
 from .h3_comfy_lora import H3ComfyTurboLoRA
 from .h3_mystic_ref2va_lora import H3MysticRef2VALoRA
+from .h3_ref2va_lora_stack import H3Ref2VALoRAStack
 from .h3_scheduler import H3FlowScheduler
 from .h3_stream_linear import GGUF
 from .h3_transformer_ops import H3TransformerBlock
@@ -68,7 +69,7 @@ class Ref2VAInferenceEngine(H3InferenceEngine):
         trim_interval_blocks: int = 10,
         keep_hidden_on_cuda: bool = False,
         sparse_video_budget: float = 0.30,
-        lora: H3ComfyTurboLoRA | H3MysticRef2VALoRA | None = None,
+        lora: H3ComfyTurboLoRA | H3MysticRef2VALoRA | H3Ref2VALoRAStack | None = None,
     ):
         if text_states.ndim != 2 or text_states.shape[1] != 5120:
             raise ValueError("REF2VA conditioning must have shape [tokens,5120].")
@@ -370,7 +371,7 @@ class Ref2VAModel(StandaloneH3Model):
         trim_interval_blocks: int = 10,
         keep_hidden_on_cuda: bool = False,
         sparse_video_budget: float = 0.30,
-        lora: H3ComfyTurboLoRA | H3MysticRef2VALoRA | None = None,
+        lora: H3ComfyTurboLoRA | H3MysticRef2VALoRA | H3Ref2VALoRAStack | None = None,
         progress_callback: Callable[[int, int], None] | None = None,
     ) -> dict:
         if width <= 0 or height <= 0 or width % 32 or height % 32:
