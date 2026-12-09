@@ -81,6 +81,7 @@ class H3Pipeline:
         keep_hidden_on_cuda: bool = False,
         use_triton_attention: bool = False,
         mlp_chunk_rows: int | None = None,
+        sparse_video_budget: float | None = None,
         lora_path: str | Path | None = None,
         lora_strength: float = 1.0,
         mystic_lora_path: str | Path | None = None,
@@ -226,6 +227,7 @@ class H3Pipeline:
                 keep_hidden_on_cuda=keep_hidden_on_cuda,
                 use_triton_attention=use_triton_attention,
                 mlp_chunk_rows=mlp_chunk_rows,
+                sparse_video_budget=sparse_video_budget,
                 lora=lora,
                 progress_callback=report_progress,
             )
