@@ -78,11 +78,17 @@ class H3Pipeline:
         trim_interval_blocks: int = 10,
         keep_hidden_on_cuda: bool = False,
         use_triton_attention: bool = False,
+        lora_path: str | Path | None = None,
+        lora_strength: float = 1.0,
         image_path: str | Path | None = None,
         progress_callback: Callable[[int, int], None] | None = None,
     ) -> dict:
         if self._cancel_event.is_set():
             raise GenerationCancelled("Generation cancelled before prompt encoding.")
+        lora = None
+        if lora_path is not None and str(lora_path).strip():
+            from .h3_comfy_lora import H3ComfyTurboLoRA
+            lora = H3ComfyTurboLoRA(lora_path, strength=lora_strength)
         # Qwen context is released after encoding by default; the transformer
         # remains mmap-backed and is reused between generations.
         text_states = encode_prompt(
@@ -128,6 +134,7 @@ class H3Pipeline:
                 trim_interval_blocks=trim_interval_blocks,
                 keep_hidden_on_cuda=keep_hidden_on_cuda,
                 use_triton_attention=use_triton_attention,
+                lora=lora,
                 progress_callback=report_progress,
             )
         finally:
@@ -188,6 +195,7 @@ class H3Pipeline:
             "height": sampled["height"],
             "fps": sampled["fps"],
             "steps": sampled["steps"],
+            "lora": lora.summary() if lora is not None else None,
             "stream_memory": sampled["stream_memory"],
             "memory": {
                 "sampler_cuda": sampled["cuda_memory"],
