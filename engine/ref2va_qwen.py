@@ -169,7 +169,9 @@ def run_ref2va_qwen_runtime_preflight() -> dict[str, Any]:
 
 
 
-def run_ref2va_qwen_image_test(prompt: str, prepared_images: list[Any]) -> dict[str, Any]:
+def run_ref2va_qwen_image_test(
+    prompt: str, prepared_images: list[Any], *, include_states: bool = False
+) -> dict[str, Any]:
     """Evaluate Qwen3-VL text + prepared reference images and capture all prompt states.
 
     Images must already be RGB Scalerack-prepared objects. The MTMD helper handles
@@ -286,6 +288,7 @@ def run_ref2va_qwen_image_test(prompt: str, prepared_images: list[Any]) -> dict[
 
         llm.reset()
         captured = []
+        tag_parts = []
         chunk_report = []
         n_chunks = int(mtmd.mtmd_input_chunks_size(chunks))
         for index in range(n_chunks):
@@ -339,6 +342,12 @@ def run_ref2va_qwen_image_test(prompt: str, prepared_images: list[Any]) -> dict[
             if not np.isfinite(state_array).all():
                 raise RuntimeError("Qwen hidden states contain NaN or Inf.")
             captured.append(state_array)
+            # H3 modality IDs: video=0, text=1. Qwen image patch rows
+            # remain explicitly tagged as visual conditioning tokens.
+            tag_parts.append(np.full(
+                int(n_out.value), 0 if chunk_name == "image" else 1,
+                dtype=np.int64,
+            ))
             chunk_report.append({"type": chunk_name, "hidden_rows": int(n_out.value)})
 
         if not captured:
@@ -347,7 +356,7 @@ def run_ref2va_qwen_image_test(prompt: str, prepared_images: list[Any]) -> dict[
         expected_rows = sum(item["hidden_rows"] for item in chunk_report)
         if hidden.shape != (expected_rows, 2560):
             raise RuntimeError("Captured multimodal prompt hidden-state shape is inconsistent.")
-        return {
+        result = {
             "status": "PASS",
             "stage": "Qwen3-VL multimodal image evaluation + hidden-state capture",
             "load_device": "CPU",
@@ -363,8 +372,18 @@ def run_ref2va_qwen_image_test(prompt: str, prepared_images: list[Any]) -> dict[
             "hidden_states_finite": True,
             "full_prompt_capture": True,
             "elapsed_seconds": round(time.perf_counter() - started, 2),
-            "note": "Diagnostic only: raw Qwen states captured; H3 ClipProj conversion and transformer sampling are not run.",
+            "note": (
+                "Raw Qwen states captured. H3 ClipProj conversion is performed "
+                "by the REF2VA conditioning adapter; transformer sampling is separate."
+            ),
         }
+        if include_states:
+            import torch
+            result["_hidden_states"] = torch.from_numpy(hidden.copy()).contiguous()
+            result["_text_token_tags"] = torch.from_numpy(
+                np.concatenate(tag_parts).astype(np.int64, copy=False)
+            )
+        return result
     finally:
         if chunks:
             mtmd.mtmd_input_chunks_free(chunks)
