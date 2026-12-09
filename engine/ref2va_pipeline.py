@@ -101,9 +101,11 @@ class Ref2VAPipeline:
         try:
             if stage_callback:
                 stage_callback("Preparing reference images")
-            for image in reference_images:
+            for index, image in enumerate(reference_images, start=1):
                 if self._cancel.is_set():
                     raise GenerationCancelled("Cancelled while preparing reference images.")
+                if stage_callback:
+                    stage_callback(f"Preparing reference image {index}/{len(reference_images)}")
                 prepared, _ = prepare_reference_image(image)
                 prepared_images.append(prepared)
 
@@ -120,6 +122,8 @@ class Ref2VAPipeline:
                 for index, prepared in enumerate(prepared_images, start=1):
                     if self._cancel.is_set():
                         raise GenerationCancelled("Cancelled during reference VAE encoding.")
+                    if stage_callback:
+                        stage_callback(f"Encoding reference image {index}/{len(prepared_images)} with H3 VAE")
                     latent, info = image_encoder.encode_prepared(prepared)
                     reference_latents.append(latent)
                     print(
