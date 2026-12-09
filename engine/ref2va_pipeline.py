@@ -92,6 +92,10 @@ class Ref2VAPipeline:
 
         lora_path = str(lora_path or "").strip()
         lora = H3ComfyTurboLoRA(lora_path, strength=lora_strength) if lora_path else None
+        if lora is not None:
+            print(f"[REF2VA] Turbo LoRA validated; streaming adapter factors into model blocks: {lora.summary()}", flush=True)
+        else:
+            print("[REF2VA] No Turbo LoRA configured; running without an adapter.", flush=True)
 
         with self._lock:
             if self._active:
