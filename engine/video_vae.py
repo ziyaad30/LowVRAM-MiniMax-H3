@@ -201,6 +201,99 @@ class H3ImageConditionEncoder:
         print(f"[H3 I2V] Reference image encoded: {tuple(latent.shape)}", flush=True)
         return latent
 
+    @torch.inference_mode()
+    def encode_video_frames(self, frames: np.ndarray, width: int, height: int) -> torch.Tensor:
+        """Encode a complete guide clip on the full spatial grid (no spatial tiling).
+
+        Temporal encoder windows follow the checkpoint's native clip_length/token_drop
+        policy. Only spatial tiling is bypassed; each temporal window keeps the full canvas.
+        """
+        if self._closed:
+            raise RuntimeError("H3 image/video encoder is closed.")
+        if not isinstance(frames, np.ndarray) or frames.ndim != 4 or frames.shape[-1] != 3:
+            raise ValueError("Guide frames must be uint8 RGB [T,H,W,3].")
+        frame_count = int(frames.shape[0])
+        if frame_count < 5 or (frame_count - 5) % 17:
+            raise ValueError("Guide clip frame count must be 5 + 17*n (22, 39, 56, ...).")
+        width, height = int(width), int(height)
+        if width <= 0 or height <= 0 or width % 32 or height % 32:
+            raise ValueError("Guide width and height must be positive multiples of 32.")
+
+        import scalerack
+        from PIL import Image
+
+        resized_frames = []
+        for frame in frames:
+            rgb = Image.fromarray(np.asarray(frame, dtype=np.uint8), mode="RGB")
+            scale = max(width / rgb.width, height / rgb.height)
+            rw = max(width, int(np.ceil(rgb.width * scale)))
+            rh = max(height, int(np.ceil(rgb.height * scale)))
+            if (rw, rh) != rgb.size:
+                resized = scalerack.magic_kernel_sharp(
+                    rgb, width=rw, height=rh, version=2021
+                )
+            else:
+                resized = rgb
+            left, top = (rw - width) // 2, (rh - height) // 2
+            resized_frames.append(
+                np.asarray(resized.crop((left, top, left + width, top + height)),
+                           dtype=np.uint8).copy()
+            )
+        array = np.stack(resized_frames, axis=0)
+        del resized_frames
+
+        pixels = torch.from_numpy(array).to(torch.float32).div_(255.0)
+        del array
+        # [T,H,W,C] -> [1,C,T,H,W], matching ComfyUI's video VAE input convention.
+        x = pixels[..., :3].movedim(-1, 1).movedim(1, 0).unsqueeze(0)
+        del pixels
+        device = torch.device("cuda:0")
+        self.model.encoder.to(device)
+        self.model.quant_conv.to(device)
+        try:
+            x = x.to(device=device, dtype=self.model.compute_dtype)
+            x = ((x + 1.0) * 0.5 - self.model.pixel_mean.to(x)) / self.model.pixel_std.to(x)
+
+            moments = []
+            clip_length = int(self.model.clip_length)
+            for start in range(0, frame_count, clip_length):
+                clip = x[:, :, start:start + clip_length]
+                short = clip_length - clip.shape[2]
+                if short > 0:
+                    clip = torch.cat(
+                        (clip, clip[:, :, -1:].expand(-1, -1, short, -1, -1)),
+                        dim=2,
+                    )
+                # Direct _encode_moments is a full-grid pass; never call _tiled_moments.
+                moments.append(self.model._encode_moments(clip))
+                del clip
+            posterior = torch.cat(moments, dim=2).float()
+            del moments
+            if self.model.token_drop:
+                posterior = posterior[:, :, :-int(self.model.token_drop)]
+            mean = posterior[:, :self.model.z_dim]
+            latent = (
+                mean - self.model.latents_mean.to(mean)
+            ) / self.model.latents_std.to(mean)
+            latent = latent.detach().to(device="cpu", dtype=torch.float32).contiguous()
+        finally:
+            self.model.encoder.to("cpu")
+            self.model.quant_conv.to("cpu")
+            del x
+            gc.collect()
+            torch.cuda.empty_cache()
+
+        expected_t = ((frame_count - 5) // 17) * 5 + 2
+        expected = (1, 24, expected_t, height // 16, width // 16)
+        if tuple(latent.shape) != expected:
+            raise RuntimeError(
+                f"Guide video latent shape {tuple(latent.shape)}; expected {expected}."
+            )
+        if not bool(torch.isfinite(latent).all().item()):
+            raise RuntimeError("Guide video encoding produced NaN or Inf.")
+        print(f"[H3 I2V] Full-grid guide clip encoded: {tuple(latent.shape)}", flush=True)
+        return latent
+
     def close(self):
         if self._closed:
             return
