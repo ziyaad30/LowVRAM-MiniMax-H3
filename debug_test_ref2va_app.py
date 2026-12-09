@@ -54,7 +54,28 @@ footer{color:#697589;text-align:center;font-size:10px;margin:20px}
 const pathEl=document.getElementById('path'),run=document.getElementById('run'),stage=document.getElementById('stage'),out=document.getElementById('result');
 const saved=localStorage.getItem('h3_ref2va_checkpoint_path');pathEl.value=saved||'C:\\Users\\User\\PycharmProjects\\pythonProject\\models\\diffusion_models\\minimax_h3_ref2va_pruned-Q3_K.gguf';
 pathEl.addEventListener('input',()=>localStorage.setItem('h3_ref2va_checkpoint_path',pathEl.value));
-function compactResult(r){const h=r.published_gguf_identity||{},p=r.model_load_preflight||{},l=r.engine_layout||{},s=r.shape_contract||{};return {status:r.status,checkpoint:r.file,size_gb:r.size_gb,tensors:r.tensor_count,blocks:r.detected_block_count,engine_layout:l.matches_current_engine_contract?"PASS":"FAIL",loader_preflight:p.status||"N/A",sampling_executed:p.sampling_executed??false,published_ref2va_hash:h.matches_published_ref2va_q3_k===true?"MATCH":h.status||"NOT_CHECKED",sha256:h.actual_sha256||null,shape_mismatches:s.mismatch_count??null,verdict:r.ref2va_verdict};}\nasync function refresh(){try{const r=await fetch('/api/state',{cache:'no-store'}),s=await r.json();stage.textContent=s.stage||s.status;if(s.status==='running'){setTimeout(refresh,500);return;}run.disabled=false;if(s.result)out.textContent=JSON.stringify(compactResult(s.result),null,2);document.getElementById("details").textContent=JSON.stringify(s.result,null,2);else if(s.error)out.textContent=JSON.stringify({status:'FAILED',error:s.error},null,2);}catch(e){stage.textContent='Status unavailable';}}
+function compactResult(r){
+ const h=r.published_gguf_identity||{},p=r.model_load_preflight||{},l=r.engine_layout||{},s=r.shape_contract||{};
+ return {status:r.status,checkpoint:r.file,size_gb:r.size_gb,tensors:r.tensor_count,blocks:r.detected_block_count,
+ engine_layout:l.matches_current_engine_contract?"PASS":"FAIL",loader_preflight:p.status||"N/A",
+ sampling_executed:p.sampling_executed??false,
+ published_ref2va_hash:h.matches_published_ref2va_q3_k===true?"MATCH":(h.status||"NOT_CHECKED"),
+ sha256:h.actual_sha256||null,shape_mismatches:s.mismatch_count??null,verdict:r.ref2va_verdict};
+}
+async function refresh(){
+ try{
+  const r=await fetch('/api/state',{cache:'no-store'}),s=await r.json();
+  stage.textContent=s.stage||s.status;
+  if(s.status==='running'){setTimeout(refresh,500);return;}
+  run.disabled=false;
+  if(s.result){
+   out.textContent=JSON.stringify(compactResult(s.result),null,2);
+   document.getElementById("details").textContent=JSON.stringify(s.result,null,2);
+  }else if(s.error){
+   out.textContent=JSON.stringify({status:'FAILED',error:s.error},null,2);
+  }
+ }catch(e){stage.textContent='Status unavailable';}
+}
 run.onclick=async()=>{const p=pathEl.value.trim();if(!p){out.textContent='Enter the GGUF path.';return;}run.disabled=true;out.textContent='Inspecting GGUF header and tensor inventory…';stage.textContent='Starting';try{const r=await fetch('/api/inspect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:p})});const d=await r.json();if(!r.ok)throw Error(d.error||'Could not start inspection');refresh();}catch(e){run.disabled=false;out.textContent=e.message;stage.textContent='Failed';}};
 </script></body></html>"""
 
@@ -283,13 +304,17 @@ def _worker(path: str):
             with _lock:
                 _state.update(stage="Verifying published REF2VA GGUF file identity")
             actual_sha256 = _sha256_file(Path(path))
+            hash_matches = actual_sha256.strip().lower() == _KNOWN_REF2VA_GGUF_SHA256.strip().lower()
             result["published_gguf_identity"] = {
+                "status": "MATCH" if hash_matches else "MISMATCH",
                 "source": "unsloth/MiniMax-H3-GGUF",
                 "expected_sha256": _KNOWN_REF2VA_GGUF_SHA256,
                 "actual_sha256": actual_sha256,
-                "matches_published_ref2va_q3_k": actual_sha256.strip().lower() == _KNOWN_REF2VA_GGUF_SHA256.strip().lower(),
+                "matches_published_ref2va_q3_k": hash_matches,
                 "note": "A matching hash verifies this exact published community Ref2VA Q3_K GGUF file; it does not make the GGUF an official MiniMax release.",
             }
+            if hash_matches:
+                result["ref2va_verdict"] = "PUBLISHED_COMMUNITY_REF2VA_Q3_K_MATCH"
         else:
             result["published_gguf_identity"] = {
                 "status": "NOT_CHECKED",
