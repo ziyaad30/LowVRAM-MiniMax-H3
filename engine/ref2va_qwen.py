@@ -226,9 +226,15 @@ def run_ref2va_qwen_image_test(prompt: str, prepared_images: list[Any]) -> dict[
         if not isinstance(template_text, str) or not template_text.strip():
             raise RuntimeError("Qwen GGUF has no tokenizer.chat_template metadata.")
         try:
-            from jinja2 import Environment
+            import jinja2
+            from jinja2.sandbox import ImmutableSandboxedEnvironment
             from llama_cpp.llama_chat_format import Jinja2ChatFormatter
-            env = Environment(trim_blocks=True, lstrip_blocks=True)
+            env = ImmutableSandboxedEnvironment(
+                loader=jinja2.BaseLoader(),
+                trim_blocks=True,
+                lstrip_blocks=True,
+                extensions=[jinja2.ext.loopcontrols],
+            )
             template = env.from_string(template_text)
             media_url = "ref2va-local-image://reference"
             parts = [{"type": "text", "text": prompt}]
