@@ -181,7 +181,7 @@ class Ref2VAPipeline:
                 fps=fps,
                 steps=steps,
                 seed=seed,
-                sampler="res_multistep",
+                sampler="euler",
                 trim_working_set=True,
                 trim_interval_blocks=10,
                 keep_hidden_on_cuda=False,
