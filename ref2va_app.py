@@ -187,7 +187,7 @@ footer{text-align:center;color:#5e6879;font-size:9px;padding:23px 0 0;letter-spa
   <section class="column">
     <div class="panel">
       <div class="panel-head"><div><div class="kicker">LIVE ACTIVITY</div><h2>Generation progress</h2></div><div class="live-state"><span class="dot" id="liveDot"></span><span id="jobState">IDLE</span></div></div>
-      <div class="progress-shell"><div class="progress-meta"><span id="stage">Ready when you are</span><span class="subtle" id="elapsed">00:00:00</span></div><div class="progress-track"><div class="progress-fill" id="progress"></div><div class="progress-percent" id="percent">0%</div></div><div class="progress-sub"><span>Transformer blocks <strong id="blocks">0 / 0</strong></span><span>Elapsed <strong id="elapsedMirror">00:00:00</strong></span></div></div>
+      <div class="progress-shell"><div class="progress-meta"><span id="stage">Ready when you are</span><span class="subtle" id="elapsed">00:00:00</span></div><div class="progress-track"><div class="progress-fill" id="progress"></div><div class="progress-percent" id="percent">0%</div></div><div class="progress-sub"><span>Transformer blocks <strong id="blocks">0 / 0</strong></span><span>ETA <strong id="eta">Calculating…</strong></span></div></div>
       <div class="stage"><small>ATTENTION BACKEND</small><strong>Kitchen INT8 sparse · 64Q × 32KV · 30% video budget</strong></div>
       <pre class="report" id="report">Select reference images and enter a generation prompt.</pre>
     </div>
@@ -238,8 +238,10 @@ async function refresh(){
  try{
   const r=await fetch('/api/state',{cache:'no-store'}),s=await r.json();
   $('stage').textContent=s.stage||s.status;$('job-pill').textContent=(s.status||'idle').toUpperCase();$('jobState').textContent=(s.status||'idle').toUpperCase();$('liveDot').className='dot'+(s.status==='running'||s.status==='cancelling'?' running':'');
-  $('elapsed').textContent=hhmmss(s.elapsed_seconds);$('elapsedMirror').textContent=hhmmss(s.elapsed_seconds);
+  $('elapsed').textContent=hhmmss(s.elapsed_seconds);
   const total=s.total||0,done=s.completed||0,p=total?Math.min(100,done/total*100):0;
+  const remaining=(done>0&&total>done)?(s.elapsed_seconds||0)*(total-done)/done:0;
+  $('eta').textContent=(s.status==='completed')?'00:00:00':(done>0&&total>done?hhmmss(remaining):'Calculating…');
   $('progress').style.width=p+'%';$('blocks').textContent=done+' / '+total;$('percent').textContent=Math.round(p)+'%';
   if(s.status==='running'||s.status==='cancelling'){setRunning(true);setTimeout(refresh,650);return}
   setRunning(false);
