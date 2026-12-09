@@ -13,6 +13,7 @@ from PIL import Image
 
 from management.settings import SETTINGS
 from .audio_vae import H3AudioDecoder
+from .h3_comfy_lora import H3ComfyTurboLoRA
 from .h3_sparse_native.attention import smoke_test as kitchen_smoke_test
 from .media import mux_video_audio
 from .model import GenerationCancelled
@@ -68,6 +69,8 @@ class Ref2VAPipeline:
         fps: float,
         steps: int,
         seed: int,
+        lora_path: str | None = None,
+        lora_strength: float = 1.0,
         progress_callback: Callable[[int, int], None] | None = None,
         stage_callback: Callable[[str], None] | None = None,
     ) -> dict:
@@ -86,6 +89,9 @@ class Ref2VAPipeline:
             raise ValueError("FPS must be a positive finite number.")
         if seed < 0:
             raise ValueError("Seed must be a non-negative integer.")
+
+        lora_path = str(lora_path or "").strip()
+        lora = H3ComfyTurboLoRA(lora_path, strength=lora_strength) if lora_path else None
 
         with self._lock:
             if self._active:
@@ -181,6 +187,7 @@ class Ref2VAPipeline:
                 fps=fps,
                 steps=steps,
                 seed=seed,
+                lora=lora,
                 sampler="euler",
                 trim_working_set=True,
                 trim_interval_blocks=10,
@@ -249,6 +256,7 @@ class Ref2VAPipeline:
                 "fps": fps,
                 "steps": steps,
                 "seed": seed,
+                "lora": lora.summary() if lora is not None else {"status": "disabled"},
                 "reference_count": len(prepared_images),
                 "reference_images": reference_image_info,
                 "reference_latent_shapes": [list(item.shape) for item in reference_latents],
