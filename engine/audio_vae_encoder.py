@@ -203,6 +203,14 @@ def load_audio_encoder_checkpoint(model: MiniMaxH3AudioEncoder, checkpoint_path:
                         f"{tuple(tensor.shape)} vs {tuple(target.shape)}"
                     )
                 target.copy_(tensor.to(device=target.device, dtype=target.dtype))
+            # The official module registers this fixed key bias as a buffer.
+            # Some checkpoint exports omit it; zero is the defined fallback.
+            zero_name = prefix + "pre_block.attn.zero_k_bias"
+            if zero_name in keys:
+                zero_bias = handle.get_tensor(zero_name)
+                if tuple(zero_bias.shape) != tuple(model.pre_block.attn.zero_k_bias.shape):
+                    raise RuntimeError("AudioVAE zero-key bias has an unexpected shape.")
+                model.pre_block.attn.zero_k_bias.copy_(zero_bias.to(model.pre_block.attn.zero_k_bias))
     return model
 
 
