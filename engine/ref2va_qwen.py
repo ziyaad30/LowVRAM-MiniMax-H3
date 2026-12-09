@@ -416,4 +416,13 @@ def run_ref2va_qwen_image_test(
             mtmd.mtmd_bitmap_free(bitmap)
         if mtmd_ctx:
             mtmd.mtmd_free(mtmd_ctx)
-        llm.close()
+        try:
+            llm.close()
+        finally:
+            del llm
+            import gc
+            import torch
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.synchronize()
+                torch.cuda.empty_cache()
