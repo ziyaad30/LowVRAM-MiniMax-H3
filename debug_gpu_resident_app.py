@@ -179,6 +179,7 @@ def runtime():
     try:
         import triton
         info["python_triton"] = getattr(triton, "__version__", "installed")
+        info["triton_role"] = "Detected only; this benchmark isolates hidden-state residency and does not launch Triton kernels."
     except Exception as exc:
         info["triton_error"] = f"{type(exc).__name__}: {exc}"
     try:
