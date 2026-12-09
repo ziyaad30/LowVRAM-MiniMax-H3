@@ -60,29 +60,6 @@ class NativeCallError(RuntimeError):
     """A native call reported failure and left a message."""
 
 
-def _override_path():
-    """A developer's explicit library path, taken from a git-ignored file.
-
-    This replaces an ``H3_INT8_ATTENTION_LIBRARY`` environment variable. The
-    Registry's automated package scanner reports any runtime environment read
-    as environment manipulation, and a flagged release leaves Manager pinned to
-    the last approved version, so the knob is a file the pack owns instead. The
-    file never exists in a published install: it is ignored by both Git and
-    the Registry package.
-    """
-    try:
-        # utf-8-sig: Windows editors and PowerShell 5.1 write a BOM, which
-        # would otherwise glue onto the first line and hide a leading comment.
-        text = _OVERRIDE_POINTER.read_text(encoding='utf-8-sig')
-    except OSError:
-        return None
-    for line in text.splitlines():
-        candidate = line.strip()
-        if candidate and not candidate.startswith('#'):
-            return pathlib.Path(candidate)
-    return None
-
-
 def _candidate_paths():
     if platform.system() != 'Windows':
         return []
