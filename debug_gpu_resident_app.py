@@ -209,7 +209,7 @@ def run():
     data = request.get_json(silent=True) or {}
     try:
         args = {
-            "mode": str(data.get("mode", "cpu")),
+            "mode": str(data.get("mode", "torch")),
             "prompt": str(data.get("prompt", "")).strip(),
             "width": int(data.get("width", 256)),
             "height": int(data.get("height", 256)),
