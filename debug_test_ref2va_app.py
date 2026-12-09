@@ -136,7 +136,28 @@ def inspect_checkpoint(path_text: str) -> dict:
                 if actual_shape != expected_shape:
                     shape_mismatches.append(tensor_name)
         
-        ref_terms = [n for n in names if any(k in n.lower() for k in ("ref", "reference", "image", "condition"))]
+        # Separate ordinary FL2VA text-refiner names from genuinely image/reference-specific weights.
+        # "token_refiner" is the text-conditioning module and is NOT evidence of REF2VA.
+        reference_specific = sorted(
+            n for n in names
+            if any(k in n.lower() for k in ("reference", "image", "vision", "ref2va"))
+        )
+        known_global = set(required)
+        known_block_names = {
+            f"blocks.{idx}.{suffix}"
+            for idx in range(50) for suffix in block_required
+        }
+        known_refiner_names = {
+            f"token_refiner.blocks.{idx}.{suffix}"
+            for idx in range(2) for suffix in block_required
+            if not suffix.startswith("adaln_proj")
+        } | {"token_refiner.final_norm.weight"}
+        known_names = known_global | known_block_names | known_refiner_names
+        extra_names = sorted(names - known_names)
+        prefix_counts = Counter(
+            name.split(".", 1)[0] if "." in name else "<global>"
+            for name in names
+        )
         return {
             "status": "INSPECTED",
             "file": path.name,
@@ -154,11 +175,21 @@ def inspect_checkpoint(path_text: str) -> dict:
                 "signature_markers_found": marker_hits,
                 "missing_global_preview": missing_global[:8],
             },
-            "reference_related_tensor_names": ref_terms[:12],
+            "tensor_inventory": {
+                "prefix_counts": dict(sorted(prefix_counts.items())),
+                "unclassified_tensor_count": len(extra_names),
+                "unclassified_tensor_preview": extra_names[:24],
+                "reference_specific_tensor_count": len(reference_specific),
+                "reference_specific_tensor_names": reference_specific[:24],
+                "token_refiner_is_text_conditioning": True,
+            },
             "shape_contract": {"matches_current_fl2va_dimensions": not shape_mismatches and block_ids == set(range(50)), "mismatch_count": len(shape_mismatches), "mismatch_preview": shape_mismatches[:12], "global_shapes": shape_report},
-            "ref2va_verdict": "NOT_CLASSIFIED",
-            "next_step": "Run current FL2VA model-loader preflight after reviewing tensor dimensions.",
-            "note": "The current engine's known contract is FL2VA. This inspection does not certify REF2VA compatibility.",
+            "ref2va_verdict": (
+                "NO_REF2VA_SPECIFIC_TENSORS_FOUND"
+                if not reference_specific else "REFERENCE_IMAGE_TENSORS_FOUND_REVIEW_REQUIRED"
+            ),
+            "next_step": "Review the full tensor inventory; then compare REF2VA image-conditioning flow with the engine's FL2VA keyframe path.",
+            "note": "The token_refiner tensors belong to ordinary text conditioning. Their names do not identify REF2VA. A matching FL2VA tensor layout alone cannot prove REF2VA behavior.",
         }
     finally:
         gguf.close()
@@ -175,7 +206,7 @@ def _worker(path: str):
                     "loaded_block_descriptors": len(model.blocks),
                     "checkpoint_tensor_count": model.gguf.tensor_count,
                     "sampling_executed": False,
-                    "note": "Current FL2VA loader constructed all streamed block descriptors. REF2VA conditioning semantics remain unverified.",
+                    "note": "Current FL2VA loader constructed all streamed block descriptors. This validates FL2VA structural loading only; REF2VA conditioning remains unverified.",
                 }
             finally:
                 model.close()
