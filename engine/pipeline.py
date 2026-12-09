@@ -89,9 +89,12 @@ class H3Pipeline:
         guide_audio_path: str | Path | None = None,
         guide_frame_index: int = 0,
         progress_callback: Callable[[int, int], None] | None = None,
+        stage_callback: Callable[[str], None] | None = None,
     ) -> dict:
         if self._cancel_event.is_set():
             raise GenerationCancelled("Generation cancelled before prompt encoding.")
+        if stage_callback is not None:
+            stage_callback("Encoding prompt")
         # Qwen context is released after encoding by default; the transformer
         # remains mmap-backed and is reused between generations.
         text_states = encode_prompt(
@@ -105,6 +108,8 @@ class H3Pipeline:
             raise GenerationCancelled("Generation cancelled after prompt encoding.")
         keyframes = []
         if image_path:
+            if stage_callback is not None:
+                stage_callback("Encoding first-frame image")
             image_encoder = H3ImageConditionEncoder(self.video_vae_path)
             try:
                 image_latent = image_encoder.encode(image_path, width, height)
@@ -122,6 +127,8 @@ class H3Pipeline:
             guide_count = int(guide_video_frames.shape[0])
             if guide_frame_index < 0 or guide_frame_index + guide_count > frames:
                 raise ValueError("The synchronized AV guide does not fit inside the target frame range.")
+            if stage_callback is not None:
+                stage_callback(f"Encoding {guide_count}-frame video guide")
             print(
                 f"[H3 AV Guide] Encoding {guide_count} video frames at {width}x{height}.",
                 flush=True,
@@ -136,6 +143,8 @@ class H3Pipeline:
 
             # Load the CPU audio encoder only after the video encoder has released
             # its checkpoint and CUDA activations.
+            if stage_callback is not None:
+                stage_callback("Encoding synchronized audio guide")
             print("[H3 AV Guide] Encoding synchronized 32-kHz stereo audio.", flush=True)
             audio_encoder = H3AudioEncoder(self.audio_vae_path)
             try:
@@ -184,6 +193,8 @@ class H3Pipeline:
         else:
             lora = turbo_lora or mystic_lora
 
+        if stage_callback is not None:
+            stage_callback("Loading FL2VA transformer")
         model = self._get_model()
         def report_progress(completed: int, total: int) -> None:
             if self._cancel_event.is_set():
@@ -227,6 +238,8 @@ class H3Pipeline:
         wav_path = base.with_suffix(".wav")
         mp4_path = base.with_suffix(".mp4")
 
+        if stage_callback is not None:
+            stage_callback("Decoding generated video")
         video_decoder = H3VideoDecoder(self.video_vae_path)
         try:
             video_frames = video_decoder.decode(sampled["video_latent"])
@@ -238,6 +251,8 @@ class H3Pipeline:
         if self._cancel_event.is_set():
             raise GenerationCancelled("Generation cancelled after video decoding.")
 
+        if stage_callback is not None:
+            stage_callback("Decoding generated audio")
         audio_decoder = H3AudioDecoder(self.audio_vae_path)
         try:
             waveform = audio_decoder.decode(sampled["audio_latent"])
@@ -250,6 +265,8 @@ class H3Pipeline:
             wav_path.unlink(missing_ok=True)
             raise GenerationCancelled("Generation cancelled after audio decoding.")
 
+        if stage_callback is not None:
+            stage_callback("Muxing generated audio/video window")
         mux_video_audio(video_frames, wav_path, fps, mp4_path)
         del video_frames
         if self._cancel_event.is_set():
