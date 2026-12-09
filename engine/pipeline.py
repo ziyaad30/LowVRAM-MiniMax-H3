@@ -140,9 +140,16 @@ class H3Pipeline:
                 )
             finally:
                 guide_encoder.close()
+                # Finish releasing video-VAE CUDA allocations before constructing
+                # the separate audio encoder. The guide latent is retained on CPU.
+                if torch.cuda.is_available():
+                    torch.cuda.synchronize()
+                    torch.cuda.empty_cache()
+                import gc
+                gc.collect()
 
-            # Load the CPU audio encoder only after the video encoder has released
-            # its checkpoint and CUDA activations.
+            # Audio guide encoding is CPU-only and starts only after the video
+            # encoder and its CUDA allocations have been released.
             if stage_callback is not None:
                 stage_callback("Encoding synchronized audio guide")
             print("[H3 AV Guide] Encoding synchronized 32-kHz stereo audio.", flush=True)
