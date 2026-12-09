@@ -108,6 +108,7 @@ class StandaloneH3Model:
         keep_hidden_on_cuda: bool = False,
         use_triton_attention: bool = False,
         mlp_chunk_rows: int | None = None,
+        sparse_video_budget: float | None = None,
         lora=None,
         progress_callback: Callable[[int, int], None] | None = None,
     ) -> dict:
@@ -179,6 +180,7 @@ class StandaloneH3Model:
                 keep_hidden_on_cuda=bool(keep_hidden_on_cuda),
                 use_triton_attention=bool(use_triton_attention),
                 mlp_chunk_rows=mlp_chunk_rows,
+                sparse_video_budget=sparse_video_budget,
                 lora=lora,
                 print_block_progress=True,
                 print_memory_stats=False,
