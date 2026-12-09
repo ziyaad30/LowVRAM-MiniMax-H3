@@ -80,15 +80,27 @@ class H3Pipeline:
         use_triton_attention: bool = False,
         lora_path: str | Path | None = None,
         lora_strength: float = 1.0,
+        mystic_lora_path: str | Path | None = None,
+        mystic_lora_strength: float = 0.9,
         image_path: str | Path | None = None,
         progress_callback: Callable[[int, int], None] | None = None,
     ) -> dict:
         if self._cancel_event.is_set():
             raise GenerationCancelled("Generation cancelled before prompt encoding.")
-        lora = None
+        turbo_lora = None
+        mystic_lora = None
         if lora_path is not None and str(lora_path).strip():
             from .h3_comfy_lora import H3ComfyTurboLoRA
-            lora = H3ComfyTurboLoRA(lora_path, strength=lora_strength)
+            turbo_lora = H3ComfyTurboLoRA(lora_path, strength=lora_strength)
+        if mystic_lora_path is not None and str(mystic_lora_path).strip():
+            from .h3_mystic_lora import MysticV5LoRA
+            mystic_lora = MysticV5LoRA(mystic_lora_path, strength=mystic_lora_strength)
+
+        if turbo_lora is not None and mystic_lora is not None:
+            from .h3_multi_lora import H3CombinedLoRA
+            lora = H3CombinedLoRA(turbo_lora, mystic_lora)
+        else:
+            lora = turbo_lora or mystic_lora
         # Qwen context is released after encoding by default; the transformer
         # remains mmap-backed and is reused between generations.
         text_states = encode_prompt(
