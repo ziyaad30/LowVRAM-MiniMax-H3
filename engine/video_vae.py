@@ -247,6 +247,7 @@ class H3ImageConditionEncoder:
         # [T,H,W,C] -> [1,C,T,H,W], matching ComfyUI's video VAE input convention.
         x = pixels[..., :3].movedim(-1, 1).movedim(1, 0).unsqueeze(0)
         del pixels
+        x = x.mul(2.0).sub_(1.0)
         device = torch.device("cuda:0")
         self.model.encoder.to(device)
         self.model.quant_conv.to(device)
