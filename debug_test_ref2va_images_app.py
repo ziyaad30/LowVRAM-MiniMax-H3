@@ -21,7 +21,8 @@ from engine.ref2va_qwen import inspect_ref2va_qwen_support, run_ref2va_qwen_runt
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 150 * 1024 * 1024
 _lock = threading.Lock()
-_state = {"status": "idle", "stage": "Ready", "result": None, "error": None}\n_qwen_state = {"status": "idle", "stage": "Ready", "result": None, "error": None}
+_state = {"status": "idle", "stage": "Ready", "result": None, "error": None}
+_qwen_state = {"status": "idle", "stage": "Ready", "result": None, "error": None}
 
 PAGE = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -47,11 +48,16 @@ footer{color:#697589;text-align:center;font-size:10px;margin:20px}
 <input id="images" type="file" accept="image/*" multiple>
 <button id="run">ENCODE REFERENCES</button><span class="stage" id="stage">Ready</span>
 </section>
-<section class="panel"><h2>QWEN3-VL VISION PREFLIGHT</h2><div class="muted">Separate CPU-only load check. It does not use CUDA or rerun VAE encoding.</div><button id="qwen-run">CHECK QWEN + MMPROJ</button><span class="stage" id="qwen-stage">Ready</span><pre id="qwen-result">Waiting for preflight.</pre>\n</section>\n<section class="panel"><h2>IMAGE ENCODING RESULT</h2><pre id="result">Select one or more reference images.</pre></section>
+<section class="panel"><h2>QWEN3-VL VISION PREFLIGHT</h2><div class="muted">Separate CPU-only load check. It does not use CUDA or rerun VAE encoding.</div><button id="qwen-run">CHECK QWEN + MMPROJ</button><span class="stage" id="qwen-stage">Ready</span><pre id="qwen-result">Waiting for preflight.</pre>
+</section>
+<section class="panel"><h2>IMAGE ENCODING RESULT</h2><pre id="result">Select one or more reference images.</pre></section>
 <footer>REF2VA-only diagnostic · port 7868 · no FL2VA or production app changes · no intermediate files</footer>
 </main>
 <script>
-const input=document.getElementById('images'),run=document.getElementById('run'),stage=document.getElementById('stage'),out=document.getElementById('result');\nconst qrun=document.getElementById('qwen-run'),qstage=document.getElementById('qwen-stage'),qout=document.getElementById('qwen-result');\nasync function refreshQwen(){try{const r=await fetch('/api/qwen-state',{cache:'no-store'}),s=await r.json();qstage.textContent=s.stage||s.status;if(s.status==='running'){setTimeout(refreshQwen,500);return;}qrun.disabled=false;if(s.result)qout.textContent=JSON.stringify(s.result,null,2);else if(s.error)qout.textContent=JSON.stringify({status:'FAILED',error:s.error},null,2);}catch(e){qstage.textContent='Status unavailable';}}\nqrun.onclick=async()=>{qrun.disabled=true;qout.textContent='Loading Qwen + mmproj on CPU…';qstage.textContent='Starting';try{const r=await fetch('/api/qwen-preflight',{method:'POST'});const d=await r.json();if(!r.ok)throw Error(d.error||'Could not start Qwen preflight');refreshQwen();}catch(e){qrun.disabled=false;qout.textContent=e.message;qstage.textContent='Failed';}};
+const input=document.getElementById('images'),run=document.getElementById('run'),stage=document.getElementById('stage'),out=document.getElementById('result');
+const qrun=document.getElementById('qwen-run'),qstage=document.getElementById('qwen-stage'),qout=document.getElementById('qwen-result');
+async function refreshQwen(){try{const r=await fetch('/api/qwen-state',{cache:'no-store'}),s=await r.json();qstage.textContent=s.stage||s.status;if(s.status==='running'){setTimeout(refreshQwen,500);return;}qrun.disabled=false;if(s.result)qout.textContent=JSON.stringify(s.result,null,2);else if(s.error)qout.textContent=JSON.stringify({status:'FAILED',error:s.error},null,2);}catch(e){qstage.textContent='Status unavailable';}}
+qrun.onclick=async()=>{qrun.disabled=true;qout.textContent='Loading Qwen + mmproj on CPU…';qstage.textContent='Starting';try{const r=await fetch('/api/qwen-preflight',{method:'POST'});const d=await r.json();if(!r.ok)throw Error(d.error||'Could not start Qwen preflight');refreshQwen();}catch(e){qrun.disabled=false;qout.textContent=e.message;qstage.textContent='Failed';}};
 async function refresh(){try{const r=await fetch('/api/state',{cache:'no-store'}),s=await r.json();stage.textContent=s.stage||s.status;if(s.status==='running'){setTimeout(refresh,500);return;}run.disabled=false;if(s.result)out.textContent=JSON.stringify(s.result,null,2);else if(s.error)out.textContent=JSON.stringify({status:'FAILED',error:s.error},null,2);}catch(e){stage.textContent='Status unavailable';}}
 run.onclick=async()=>{const files=[...input.files];if(!files.length){out.textContent='Choose at least one image.';return;}if(files.length>9){out.textContent='REF2VA supports up to 9 image references.';return;}const form=new FormData();for(const f of files)form.append('images',f);run.disabled=true;out.textContent='Preparing image references…';stage.textContent='Starting';try{const r=await fetch('/api/encode',{method:'POST',body:form});const d=await r.json();if(!r.ok)throw Error(d.error||'Could not start image encoding');refresh();}catch(e){run.disabled=false;out.textContent=e.message;stage.textContent='Failed';}};
 </script></body></html>"""
