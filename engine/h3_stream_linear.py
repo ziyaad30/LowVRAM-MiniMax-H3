@@ -72,6 +72,11 @@ Q3K_BLOCK_BYTES = 110
 # block tests. Eight-block propagation also remained stable.
 CUDA_MIN_ROW_TILE = 128
 
+# Set to 1 only when diagnosing a suspect/corrupt checkpoint. The normal
+# inference path validates block outputs instead of synchronizing once per
+# decoded Q2_K/Q3_K weight tile.
+VALIDATE_CUDA_WEIGHT_TILES = os.environ.get("H3_VALIDATE_CUDA_WEIGHT_TILES", "0") == "1"
+
 # Four threads was the fastest measured setting on the
 # user's 8-logical-processor CPU.
 Q2K_NUM_THREADS = min(4, config.NUMBA_NUM_THREADS)
@@ -1098,7 +1103,12 @@ class TiledGGUFLinear(torch.nn.Module):
                     vram_weight_bytes = weight.numel() * weight.element_size()
                     self.gguf.memory_stats.add_vram(vram_weight_bytes)
 
-                    if not torch.isfinite(weight).all().item():
+                    # .item() here forces a device-to-host synchronization
+                    # for every row tile. That creates tens of thousands of
+                    # sync points over a normal 50-block, multi-step render.
+                    # Keep the expensive per-tile check available for diagnosis;
+                    # block-output finite checks remain enabled in normal runs.
+                    if VALIDATE_CUDA_WEIGHT_TILES and not torch.isfinite(weight).all().item():
                         raise FloatingPointError(
                             f"Non-finite decoded CUDA weight tile in {self.name}"
                         )
