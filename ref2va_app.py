@@ -6,6 +6,7 @@ Open: http://127.0.0.1:7869
 from __future__ import annotations
 
 import io
+import logging
 import math
 import threading
 import time
@@ -17,6 +18,7 @@ from PIL import Image, UnidentifiedImageError
 from engine.ref2va_pipeline import Ref2VAPipeline
 
 app = Flask(__name__)
+logging.getLogger("werkzeug").setLevel(logging.ERROR)
 app.config["MAX_CONTENT_LENGTH"] = 150 * 1024 * 1024
 _lock = threading.RLock()
 _state = {
