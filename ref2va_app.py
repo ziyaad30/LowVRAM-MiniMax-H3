@@ -179,6 +179,8 @@ def _run_generation(args: dict) -> None:
             fps=args["fps"],
             steps=args["steps"],
             seed=args["seed"],
+            lora_path=args["lora_path"],
+            lora_strength=args["lora_strength"],
             progress_callback=on_progress,
             stage_callback=on_stage,
         )
