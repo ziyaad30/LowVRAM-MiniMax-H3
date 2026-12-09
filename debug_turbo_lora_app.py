@@ -22,6 +22,7 @@ from engine.pipeline import H3Pipeline
 
 ROOT = Path(__file__).resolve().parent
 DEFAULT_LORA = Path(r"C:\Users\User\PycharmProjects\pythonProject\models\loras\minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors")
+DEFAULT_MYSTIC_LORA = Path(r"C:\Users\User\PycharmProjects\pythonProject\models\loras\Mystic-V5.safetensors")
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 32 * 1024 * 1024
 _lock = threading.RLock()
@@ -51,7 +52,10 @@ video{width:100%;max-height:480px;background:#000}.muted{color:#9aabc0}
 <label>First frame (optional for T2V) <input type="file" name="image" accept="image/png,image/jpeg,image/webp"></label><br>
 <label for="prompt">Prompt</label><textarea id="prompt" name="prompt" rows="4" required>A cinematic scene with natural movement</textarea><br>
 <label>Turbo LoRA file <input name="lora_path" size="86" value="C:\\Users\\User\\PycharmProjects\\pythonProject\\models\\loras\\minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors" required></label><br>
-<label>Strength <input name="strength" type="number" value="1.0" min="0" max="2" step="0.05"></label>
+<label>Turbo strength <input name="strength" type="number" value="0.8" min="0" max="2" step="0.05"></label><br>
+<label>Mystic-V5 LoRA (optional) <input name="mystic_lora_path" size="86" value="C:\\Users\\User\\PycharmProjects\\pythonProject\\models\\loras\\Mystic-V5.safetensors"></label><br>
+<label>Mystic strength <input name="mystic_strength" type="number" value="0.9" min="0" max="2" step="0.05"></label>
+<p class="muted">Leave Mystic-V5 path blank for a Turbo-only baseline. Mystic is applied to all 50 DiT blocks and its two audio projection targets; it has no token-refiner adapters.</p>
 <label>Steps <input name="steps" type="number" value="4" min="1"></label>
 <label>Sampler <select name="sampler"><option value="euler" selected>Euler</option><option value="res_multistep">Res multistep</option></select></label><br>
 <label>Width <input name="width" type="number" value="480" min="32" step="32"></label>
@@ -136,6 +140,8 @@ def _run_job(args: dict, image_path: Path | None):
             audio_shift=args["audio_shift"], sampler=args["sampler"],
             trim_working_set=True, trim_interval_blocks=10,
             lora_path=args["lora_path"], lora_strength=args["strength"],
+            mystic_lora_path=args["mystic_lora_path"],
+            mystic_lora_strength=args["mystic_strength"],
             image_path=image_path, progress_callback=on_progress,
         )
         elapsed_s = time.perf_counter() - started
@@ -150,6 +156,10 @@ def _run_job(args: dict, image_path: Path | None):
             result={
                 "status": "completed",
                 "lora": result.get("lora"),
+                "adapter_strengths": {
+                    "turbo": args["strength"],
+                    "mystic_v5": args["mystic_strength"] if args["mystic_lora_path"] else None,
+                },
                 "sampler": args["sampler"],
                 "steps": result["steps"],
                 "video_shift": args["video_shift"],
@@ -220,10 +230,19 @@ def run():
                 tmp.write(image.stream.read())
                 image_path = Path(tmp.name)
 
+        mystic_value = request.form.get("mystic_lora_path", "").strip()
+        mystic_lora_path = Path(mystic_value).expanduser() if mystic_value else None
+        if mystic_lora_path is not None and not mystic_lora_path.is_absolute():
+            mystic_lora_path = (ROOT / mystic_lora_path).resolve()
+        if mystic_lora_path is not None and not mystic_lora_path.is_file():
+            raise FileNotFoundError(f"Mystic-V5 LoRA file not found: {mystic_lora_path}")
+
         args = {
             "prompt": prompt,
             "lora_path": str(lora_path),
-            "strength": float(request.form.get("strength", 1.0)),
+            "strength": float(request.form.get("strength", 0.8)),
+            "mystic_lora_path": str(mystic_lora_path) if mystic_lora_path else None,
+            "mystic_strength": float(request.form.get("mystic_strength", 0.9)),
             "steps": int(request.form.get("steps", 4)),
             "sampler": request.form.get("sampler", "euler"),
             "width": int(request.form.get("width", 480)),
@@ -235,7 +254,9 @@ def run():
             "seed": int(request.form.get("seed", 42)),
         }
         if not math.isfinite(args["strength"]) or args["strength"] < 0:
-            raise ValueError("LoRA strength must be finite and nonnegative.")
+            raise ValueError("Turbo LoRA strength must be finite and nonnegative.")
+        if not math.isfinite(args["mystic_strength"]) or args["mystic_strength"] < 0:
+            raise ValueError("Mystic-V5 strength must be finite and nonnegative.")
         if args["steps"] < 1 or args["width"] < 32 or args["height"] < 32:
             raise ValueError("Steps and dimensions must be positive.")
         if args["width"] % 32 or args["height"] % 32:
@@ -294,5 +315,5 @@ def video():
 
 
 if __name__ == "__main__":
-    print("MiniMax H3 Turbo FL2V diagnostic: http://127.0.0.1:7863", flush=True)
+    print("MiniMax H3 FL2VA Turbo + Mystic-V5 diagnostic: http://127.0.0.1:7863", flush=True)
     app.run(host="127.0.0.1", port=7863, debug=False, threaded=True)
