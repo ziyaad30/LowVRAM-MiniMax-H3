@@ -318,46 +318,51 @@ def _assemble_final(source: Path, generated_video: Path, generated_audio: Path, 
     suffix_video = OUTPUT / f"{tag}_suffix.mkv"
     combined_audio = OUTPUT / f"{tag}_audio.wav"
     final_path = OUTPUT / f"{tag}.mp4"
-    _encode_suffix_video(generated_video, prepared, suffix_video)
+    succeeded = False
+    try:
+        _encode_suffix_video(generated_video, prepared, suffix_video)
 
-    source_pcm, source_samples = _read_wav_pcm(prepared["source_audio_path"])
-    target_source_samples = round(prepared["source_frames"] / FPS * AUDIO_RATE)
-    source_pcm = _fit_pcm(source_pcm, source_samples, target_source_samples)
+        source_pcm, source_samples = _read_wav_pcm(prepared["source_audio_path"])
+        target_source_samples = round(prepared["source_frames"] / FPS * AUDIO_RATE)
+        source_pcm = _fit_pcm(source_pcm, source_samples, target_source_samples)
 
-    generated_pcm, generated_samples = _read_wav_pcm(generated_audio)
-    guide_tokens = round(prepared["guide_frames"] / FPS * 40.0)
-    guide_samples = guide_tokens * AUDIO_SAMPLES_PER_TOKEN
-    suffix_samples = round(NEW_FRAMES / FPS * AUDIO_RATE)
-    available_suffix_samples = generated_samples - guide_samples
-    if available_suffix_samples < 1:
-        raise RuntimeError("Generated audio contains no samples beyond the synchronized guide.")
-    start_byte = guide_samples * 4
-    take_samples = min(suffix_samples, available_suffix_samples)
-    suffix_pcm = generated_pcm[start_byte:start_byte + take_samples * 4]
-    # The 17n+5 video grid and 40-Hz audio grid can differ by up to one
-    # audio token at a boundary. Pad only that tiny remainder to keep mux sync.
-    if len(suffix_pcm) < suffix_samples * 4:
-        suffix_pcm += bytes(suffix_samples * 4 - len(suffix_pcm))
-    _write_wav(combined_audio, source_pcm + suffix_pcm)
+        generated_pcm, generated_samples = _read_wav_pcm(generated_audio)
+        guide_tokens = round(prepared["guide_frames"] / FPS * 40.0)
+        guide_samples = guide_tokens * AUDIO_SAMPLES_PER_TOKEN
+        suffix_samples = round(NEW_FRAMES / FPS * AUDIO_RATE)
+        available_suffix_samples = generated_samples - guide_samples
+        if available_suffix_samples < 1:
+            raise RuntimeError("Generated audio contains no samples beyond the synchronized guide.")
+        start_byte = guide_samples * 4
+        take_samples = min(suffix_samples, available_suffix_samples)
+        suffix_pcm = generated_pcm[start_byte:start_byte + take_samples * 4]
+        # The 17n+5 video grid and 40-Hz audio grid can differ by up to one
+        # audio token at a boundary. Pad only that tiny remainder to keep mux sync.
+        if len(suffix_pcm) < suffix_samples * 4:
+            suffix_pcm += bytes(suffix_samples * 4 - len(suffix_pcm))
+        _write_wav(combined_audio, source_pcm + suffix_pcm)
 
-    ffmpeg = shutil.which("ffmpeg") or "ffmpeg"
-    filter_graph = (
-        "[0:v:0]fps=24,setsar=1,format=yuv420p[v0];"
-        "[1:v:0]fps=24,setsar=1,format=yuv420p[v1];"
-        "[v0][v1]concat=n=2:v=1:a=0[v]"
-    )
-    _run([
-        ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
-        "-i", str(source), "-i", str(suffix_video), "-i", str(combined_audio),
-        "-filter_complex", filter_graph, "-map", "[v]", "-map", "2:a:0",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
-        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
-        "-shortest", "-movflags", "+faststart", str(final_path),
-    ], timeout=900)
-    suffix_video.unlink(missing_ok=True)
-    combined_audio.unlink(missing_ok=True)
-    return final_path
-
+        ffmpeg = shutil.which("ffmpeg") or "ffmpeg"
+        filter_graph = (
+            "[0:v:0]fps=24,setsar=1,format=yuv420p[v0];"
+            "[1:v:0]fps=24,setsar=1,format=yuv420p[v1];"
+            "[v0][v1]concat=n=2:v=1:a=0[v]"
+        )
+        _run([
+            ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+            "-i", str(source), "-i", str(suffix_video), "-i", str(combined_audio),
+            "-filter_complex", filter_graph, "-map", "[v]", "-map", "2:a:0",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
+            "-shortest", "-movflags", "+faststart", str(final_path),
+        ], timeout=900)
+        succeeded = True
+        return final_path
+    finally:
+        suffix_video.unlink(missing_ok=True)
+        combined_audio.unlink(missing_ok=True)
+        if not succeeded:
+            final_path.unlink(missing_ok=True)
 
 def _set_state(**values) -> None:
     with _lock:
