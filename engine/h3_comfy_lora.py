@@ -90,20 +90,23 @@ class H3ComfyTurboLoRA:
                     ranks.add(shape[0])
                 elif key.endswith(".lora_B.weight"):
                     wanted = specs[key]
-                    if shape[0] != wanted[0] or len(shape) != 2:
-                        raise ValueError(f"Invalid LoRA B shape: {key}={shape}")
+                    a_key = key.replace(".lora_B.", ".lora_A.")
+                    a_shape = tuple(f.get_slice(a_key).get_shape())
+                    if len(shape) != 2 or shape != (wanted[0], a_shape[0]):
+                        raise ValueError(
+                            f"Invalid LoRA B shape: {key}={shape}, "
+                            f"expected {(wanted[0], a_shape[0])}"
+                        )
                 elif shape != ():
                     raise ValueError(f"Invalid LoRA alpha shape: {key}={shape}")
-            if len(ranks) != 1:
-                raise ValueError(f"Inconsistent Turbo LoRA ranks: {sorted(ranks)}")
-            self.rank = next(iter(ranks))
+            self.ranks = sorted(ranks)
             self.pair_count = 52 * len(TARGETS)
             self.metadata = f.metadata() or {}
 
         print(
             f"[H3 Turbo LoRA] validated {self.path.name}: "
             f"{self.file_size_bytes / (1024 ** 3):.2f} GiB, "
-            f"{self.pair_count} target modules, rank={self.rank}, "
+            f"{self.pair_count} target modules, ranks={self.ranks}, "
             f"strength={self.strength:g}",
             flush=True,
         )
@@ -114,7 +117,7 @@ class H3ComfyTurboLoRA:
             "file": self.path.name,
             "size_gib": round(self.file_size_bytes / (1024 ** 3), 3),
             "target_modules": self.pair_count,
-            "rank": self.rank,
+            "ranks": self.ranks,
             "strength": self.strength,
             "format": "ComfyUI fused-QKV safetensors",
         }
