@@ -82,19 +82,19 @@ def _inspect(path: Path) -> dict:
             dtype_counts[dtype] += 1
             lower = key.lower()
 
-            match = re.search(r"(?:diffusion_model\\.)?blocks\\.(\\d+)\\.", key)
-            if match:
-                block_ids.add(int(match.group(1)))
-
-            module_match = re.search(
-                r"(?:diffusion_model\\.)?blocks\\.\\d+\\.(.+?)\\.lora_", key
-            )
-            if module_match:
-                module = module_match.group(1)
-                module_counts[module] += 1
-                examples = shape_examples.setdefault(module, [])
-                if shape not in examples and len(examples) < 3:
-                    examples.append(list(shape))
+            parts = key.split(".")
+            if "blocks" in parts:
+                block_pos = parts.index("blocks")
+                if block_pos + 1 < len(parts) and parts[block_pos + 1].isdigit():
+                    block_ids.add(int(parts[block_pos + 1]))
+                    if block_pos + 2 < len(parts):
+                        module = ".".join(parts[block_pos + 2:-2])
+                        module_counts[module] += 1
+                        examples = shape_examples.setdefault(module, [])
+                        if shape not in examples and len(examples) < 3:
+                            examples.append(list(shape))
+                else:
+                    standalone_keys.append({"key": key, "shape": list(shape), "dtype": dtype})
             else:
                 standalone_keys.append({"key": key, "shape": list(shape), "dtype": dtype})
 
@@ -111,7 +111,13 @@ def _inspect(path: Path) -> dict:
                 except Exception:
                     alpha_values.add("non_scalar_or_unreadable")
 
-        metadata = {str(k): str(v)[:500] for k, v in (f.metadata() or {}).items()}
+        raw_metadata = f.metadata() or {}
+        # Training metadata is user-supplied and not a reliable architecture signal.
+        metadata = {
+            "metadata_fields_present": len(raw_metadata),
+            "modelspec_architecture": raw_metadata.get("modelspec.architecture"),
+            "modelspec_title": raw_metadata.get("modelspec.title"),
+        }
 
     return {
         "status": "structure_inspected_only",
@@ -132,7 +138,7 @@ def _inspect(path: Path) -> dict:
         },
         "module_tensor_counts": dict(module_counts),
         "representative_shapes_by_module": shape_examples,
-        "non_block_tensors": standalone_keys[:30],
+        "non_block_tensors": standalone_keys[:12],
         "non_block_tensor_count": len(standalone_keys),
         "metadata": metadata,
         "important_limit": (
