@@ -141,6 +141,7 @@ footer{text-align:center;color:#5e6879;font-size:9px;padding:23px 0 0;letter-spa
 .reference-preview{margin-top:10px;background:linear-gradient(145deg,#111a26,#080d14);border:1px solid #303d50;border-radius:12px;overflow:hidden;box-shadow:0 8px 22px #0003}
 .reference-preview-media{height:220px;display:flex;align-items:center;justify-content:center;padding:10px;background:radial-gradient(ellipse at center,#172130,#080d14 72%);border-bottom:1px solid #263244}
 .reference-preview-media img{display:block;max-width:100%;max-height:200px;width:100%;height:100%;object-fit:contain;object-position:center;border-radius:5px}
+#imagePreview{display:block;max-width:100%;max-height:200px;width:100%;height:100%;object-fit:contain;object-position:center;border-radius:5px;margin:0 auto}
 .reference-preview-meta{padding:9px 11px;display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0}
 .reference-preview-name{font-size:10px;font-weight:700;color:#dce4ef;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .reference-preview-dimensions{font-size:9px;color:#8492a7;white-space:nowrap;font-variant-numeric:tabular-nums}
