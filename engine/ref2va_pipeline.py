@@ -107,7 +107,9 @@ class Ref2VAPipeline:
                     raise GenerationCancelled("Cancelled while preparing reference images.")
                 if stage_callback:
                     stage_callback(f"Preparing reference image {index}/{len(reference_images)}")
-                prepared, prep_info = prepare_reference_image(image)
+                prepared, prep_info = prepare_reference_image(
+                    image, output_width=width, output_height=height
+                )
                 prepared_images.append(prepared)
                 reference_image_info.append(prep_info)
                 print(
