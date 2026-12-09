@@ -167,7 +167,7 @@ footer{text-align:center;color:#5e6879;font-size:9px;padding:23px 0 0;letter-spa
           <div><label for="frames">FRAMES</label><input id="frames" name="frames" type="number" min="5" step="17" value="39"><div class="field-note">5 + 17 × n</div></div>
           <div><label for="fps">FRAME RATE</label><input id="fps" name="fps" type="number" min="1" step="1" value="24"></div>
           <div><label for="steps">STEPS</label><input id="steps" name="steps" type="number" min="1" step="1" value="4"></div>
-          <div><label for="seed">SEED</label><input id="seed" name="seed" type="number" step="1" value="42"></div>
+          <div><label for="seed">SEED</label><input id="seed" name="seed" type="number" min="-1" step="1" value="42"><div class="field-note">Use -1 for random; minimum is -1.</div></div>
           <div><label for="sampler">SAMPLER</label><select id="sampler" name="sampler"><option value="euler" selected>Euler</option><option value="res_multistep">RES multistep</option></select></div>
           <div><label for="budget">SPARSE BUDGET</label><input id="budget" value="30% · validated" disabled></div>
         </div>
@@ -480,6 +480,8 @@ def run():
         fps = float(data.get("fps", 24))
         steps = int(data.get("steps", 4))
         requested_seed = int(data.get("seed", 42))
+        if requested_seed < -1:
+            raise ValueError("Seed must be -1 (random) or a non-negative integer.")
         seed = secrets.randbelow(2**31 - 1) if requested_seed == -1 else requested_seed
         sampler = str(data.get("sampler", "euler"))
         lora_path = str(data.get("lora_path", "")).strip()
