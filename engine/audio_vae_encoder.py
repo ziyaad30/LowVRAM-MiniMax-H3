@@ -144,7 +144,7 @@ class MiniMaxH3AudioEncoder(nn.Module):
         super().__init__()
         self.sample_rate = 32000
         self.hop_length = 800
-        self.encoder = Encoder(encoder_dim := 64, (2, 4, 4, 5, 5), 2048)
+        self.encoder = Encoder(64, (2, 4, 4, 5, 5), 2048)
         self.pre_block = AttnProjection(2048, 32, num_heads=8)
         self.mean_proj = nn.Conv1d(32, 32, 1)
         self.register_buffer("latents_mean", torch.empty(32))
