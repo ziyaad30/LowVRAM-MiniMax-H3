@@ -507,6 +507,7 @@ class H3InferenceEngine:
         fps: float = DEFAULT_FPS,
         trim_working_set: bool = False,
         trim_interval_blocks: int = 10,
+        keep_hidden_on_cuda: bool = False,
         print_tensor_stats: bool = False,
         print_block_progress: bool = True,
         print_memory_stats: bool = False,
@@ -524,6 +525,7 @@ class H3InferenceEngine:
         self.lora = lora
         self.trim_working_set = bool(trim_working_set)
         self.trim_interval_blocks = int(trim_interval_blocks)
+        self.keep_hidden_on_cuda = bool(keep_hidden_on_cuda)
         if not 1 <= self.trim_interval_blocks <= NUM_BLOCKS:
             raise ValueError(
                 f"RAM trim interval must be between 1 and {NUM_BLOCKS} blocks."
@@ -771,6 +773,14 @@ class H3InferenceEngine:
         del video_rows, audio_rows, video_embed, audio_embed
         require(bool(torch.isfinite(hidden).all().item()),
                 "Packed hidden states contain NaN/Inf")
+        if self.keep_hidden_on_cuda:
+            # Experimental path: transfer the packed stream once, then keep it
+            # resident while transformer blocks are staged individually.
+            hidden = hidden.to(device="cuda:0", dtype=torch.float32)
+            print(
+                f"[H3 GPU Hidden] Resident activation: {hidden.numel() * hidden.element_size() / (1024 ** 2):.1f} MiB",
+                flush=True,
+            )
 
         (
             unique_timesteps,
@@ -925,6 +935,9 @@ class H3InferenceEngine:
         )
 
         target_hidden = hidden[audio_start:video_end]
+        if self.keep_hidden_on_cuda:
+            # Output heads are CPU-streamed; return only the final target rows.
+            target_hidden = target_hidden.to(device="cpu")
         audio_count = self.layout["audio_count"]
         video_count = self.layout["video_count"]
         self._stats("Audio hidden before head", target_hidden[:audio_count])
