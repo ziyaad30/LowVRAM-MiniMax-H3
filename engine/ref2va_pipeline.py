@@ -94,6 +94,7 @@ class Ref2VAPipeline:
             self._cancel.clear()
 
         prepared_images: list[Image.Image] = []
+        reference_image_info: list[dict] = []
         reference_latents = []
         model = None
         video_path = None
@@ -106,8 +107,17 @@ class Ref2VAPipeline:
                     raise GenerationCancelled("Cancelled while preparing reference images.")
                 if stage_callback:
                     stage_callback(f"Preparing reference image {index}/{len(reference_images)}")
-                prepared, _ = prepare_reference_image(image)
+                prepared, prep_info = prepare_reference_image(image)
                 prepared_images.append(prepared)
+                reference_image_info.append(prep_info)
+                print(
+                    f"[REF2VA] Reference {index}/{len(reference_images)} "
+                    f"{prep_info['source_width']}x{prep_info['source_height']} -> "
+                    f"{prep_info['width']}x{prep_info['height']} "
+                    f"(ratio {prep_info['source_aspect_ratio']:.4f} -> "
+                    f"{prep_info['prepared_aspect_ratio']:.4f}; no crop).",
+                    flush=True,
+                )
 
             if stage_callback:
                 stage_callback("Loading Kitchen INT8 sparse backend")
@@ -238,6 +248,7 @@ class Ref2VAPipeline:
                 "steps": steps,
                 "seed": seed,
                 "reference_count": len(prepared_images),
+                "reference_images": reference_image_info,
                 "reference_latent_shapes": [list(item.shape) for item in reference_latents],
                 "qwen": qwen_report,
                 "attention_backend": sampled["attention_backend"],
@@ -267,7 +278,7 @@ class Ref2VAPipeline:
                 except Exception:
                     pass
             self._model = None
-            del prepared_images, reference_latents
+            del prepared_images, reference_image_info, reference_latents
             gc.collect()
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
