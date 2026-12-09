@@ -36,7 +36,7 @@ class Ref2VAImageTests(unittest.TestCase):
 
     def test_image_only_ref2va_layout(self):
         tags = torch.ones((5,), dtype=torch.long)
-        shapes = [(1, 24, 1, 4, 4), (1, 24, 1, 4, 4)]
+        shapes = [(1, 24, 1, 8, 8), (1, 24, 1, 8, 8)]
         layout = build_ref2va_image_layout(
             tags,
             shapes,
