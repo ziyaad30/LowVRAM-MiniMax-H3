@@ -1,4 +1,4 @@
-"""Isolated MiniMax H3 Kitchen INT8 sparse-attention test app. Run: python test_debug_h3_sparse_app.py"""
+"""Isolated MiniMax H3 FL2VA attention-backend benchmark. Run: python test_debug_h3_sparse_app.py"""
 from __future__ import annotations
 import threading,time,uuid
 from pathlib import Path
@@ -15,7 +15,7 @@ state={"state":"idle","stage":"Waiting","completed":0,"total":0,"started":None,
 "elapsed_seconds":0.0,"result":None,"error":None,"video_path":None,"audio_path":None}
 
 PAGE=r"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>MiniMax H3 · Sparse attention test</title><style>
+<title>MiniMax H3 · Attention benchmark</title><style>
 body{font:15px Segoe UI,Arial;background:#10151d;color:#e8edf5;margin:24px auto;padding:0 18px;max-width:1000px}
 .panel{background:#192331;border:1px solid #344255;border-radius:12px;padding:18px;margin:14px 0}
 label{display:inline-block;margin:7px 12px 7px 0}input,select,textarea{margin:5px;padding:8px;background:#10151d;color:#e8edf5;border:1px solid #53647a;border-radius:6px}
@@ -23,23 +23,24 @@ textarea{width:min(95%,760px);height:86px}button{background:#7c9cff;color:#10151
 button:disabled{opacity:.5}pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#b9c8dc}video{width:100%;max-height:440px;background:#000}audio{width:100%}
 .muted{color:#9aabc0}.track{height:12px;background:#293647;border-radius:99px;overflow:hidden}.fill{height:100%;width:0;background:#7c9cff}
 #preview{display:block;max-width:280px;max-height:220px;margin:10px 0;border-radius:8px}.hidden{display:none}
-</style></head><body><h1>MiniMax H3 · Kitchen INT8 sparse-attention test</h1>
-<p class="muted">Native SM75+ INT8 sparse attention · 64Q × 32KV. Only complete target-video → target-video tiles are pruned. Text, audio, guide conditioning and mixed boundary tiles remain dense. First run downloads and SHA-1 verifies the pinned Windows DLL. This is approximate attention; quality can change.</p>
+</style></head><body><h1>MiniMax H3 · FL2VA attention benchmark</h1>
+<p class="muted">Isolated backend comparison for the same joint video+audio FL2VA generation: dense streamed reference, full-context Triton attention, or Kitchen INT8 sparse 64Q × 32KV. Keep prompt, resolution, frames, seed, sampler, steps and LoRAs identical between runs. Sparse attention is approximate and may change quality; its first run downloads and SHA-1 verifies the pinned Windows DLL.</p>
 <div class="panel"><h2>Generation</h2><form id="run">
 <label>Prompt<br><textarea name="prompt" required>A cinematic close-up of a musician playing piano in a warmly lit room, natural performance and synchronized sound.</textarea></label><br>
 <label>Width <input name="width" type="number" value="480" min="32" step="32"></label><label>Height <input name="height" type="number" value="480" min="32" step="32"></label>
 <label>Frames <input name="frames" type="number" value="39" min="5" step="17"></label><br>
 <label>Steps <input name="steps" type="number" value="4" min="1"></label><label>Seed <input name="seed" type="number" value="42"></label>
 <label>FPS <input name="fps" type="number" value="24" min="1"></label>
-<label>Sampler <select name="sampler"><option value="euler" selected>Euler</option><option value="res_multistep">RES multistep</option></select></label><br>
+<label>Sampler <select name="sampler"><option value="euler" selected>Euler</option><option value="res_multistep">RES multistep</option></select></label>
+<label>Attention backend <select name="attention_backend"><option value="dense" selected>Dense streamed · reference</option><option value="triton">Triton streamed · full context</option><option value="sparse">Kitchen INT8 sparse · approximate</option></select></label><br>
 <label>Video attention budget <select name="budget"><option value="0.15">15%</option><option value="0.20">20%</option><option value="0.30" selected>30% · recommended test point</option><option value="0.40">40%</option><option value="0.50">50%</option><option value="0.70">70%</option></select></label>
-<p class="muted">Denser-early ramp: 68.33% → selected budget across up to the first 8 denoising evaluations.</p>
+<p class="muted">Budget applies only to Kitchen sparse mode. Its schedule ramps from 68.33% toward the selected budget over up to 8 denoising evaluations. Dense and Triton retain full context.</p>
 <label>Turbo LoRA path <input name="lora_path" size="54" placeholder="Optional .safetensors path"></label><label>Strength <input name="lora_strength" type="number" value="1" step="0.05"></label><br>
 <label>Mystic LoRA path <input name="mystic_lora_path" size="54" placeholder="Optional .safetensors path"></label><label>Strength <input name="mystic_lora_strength" type="number" value="0.9" step="0.05"></label>
 <div><strong>Optional first-frame image (I2V)</strong><br><input id="imageFile" type="file" accept="image/png,image/jpeg,image/webp">
 <button id="removeImage" type="button" disabled>Remove image</button><img id="preview" class="hidden" alt="First-frame preview">
 <input type="hidden" name="image_path" id="imagePath"></div>
-<button id="start" type="submit">Run sparse test</button><button id="cancel" type="button" disabled>Cancel</button></form>
+<button id="start" type="submit">Run FL2VA benchmark</button><button id="cancel" type="button" disabled>Cancel</button></form>
 <p id="status" class="muted">Waiting.</p><div class="track"><div id="fill" class="fill"></div></div>
 <p class="muted"><span id="stage">Ready</span> · <span id="progress">0 / 0 blocks</span> · <span id="elapsed">00:00:00</span></p></div>
 <div class="panel"><h2>Runtime / native preflight</h2><pre id="runtime">Checking...</pre></div>
@@ -71,21 +72,36 @@ def _run_job(args):
     def stage_cb(value):
         with lock: state.update(stage=str(value),elapsed_seconds=time.perf_counter()-started)
     try:
-        native=smoke_test()
+        backend=args["attention_backend"]
+        native=None
+        use_triton=(backend=="triton")
+        sparse_budget=None
+        if backend=="sparse":
+            native=smoke_test()
+            sparse_budget=args["budget"]
+        elif backend=="triton":
+            from engine.h3_transformer_ops import validate_triton_attention
+            native=validate_triton_attention()
         result=pipeline.generate(prompt=args["prompt"],width=args["width"],height=args["height"],frames=args["frames"],
           fps=args["fps"],steps=args["steps"],seed=args["seed"],sampler=args["sampler"],image_path=args["image_path"] or None,
-          sparse_video_budget=args["budget"],trim_working_set=True,trim_interval_blocks=10,keep_hidden_on_cuda=False,
-          use_triton_attention=False,lora_path=args["lora_path"] or None,lora_strength=args["lora_strength"],
+          sparse_video_budget=sparse_budget,trim_working_set=True,trim_interval_blocks=10,keep_hidden_on_cuda=False,
+          use_triton_attention=use_triton,lora_path=args["lora_path"] or None,lora_strength=args["lora_strength"],
           mystic_lora_path=args["mystic_lora_path"] or None,mystic_lora_strength=args["mystic_lora_strength"],
           progress_callback=progress,stage_callback=stage_cb)
         with lock:
-          state.update(state="completed",stage="Complete",result={"attention_backend":native["backend"],
-            "video_attention_budget":args["budget"],"schedule":"68.33% early ramp to target across up to 8 evaluations",
+          state.update(state="completed",stage="Complete",result={"attention_backend":{
+              "dense":"Dense streamed full-context reference",
+              "triton":"Triton streamed full-context",
+              "sparse":"Kitchen INT8 sparse 64Q x 32KV",
+            }[backend],
+            "backend_preflight":native,
+            "video_attention_budget":args["budget"] if backend=="sparse" else None,
+            "schedule":"68.33% early ramp to target across up to 8 evaluations" if backend=="sparse" else "Full context; no sparse schedule",
             "sampler_seconds":result.get("elapsed_seconds"),"wall_seconds":round(time.perf_counter()-started,2),
             "dimensions":f'{result.get("width")}x{result.get("height")}',"frames":result.get("frames"),"steps":result.get("steps"),
             "video_latent_shape":result.get("video_latent_shape"),"audio_latent_shape":result.get("audio_latent_shape"),
             "cuda_memory":result.get("cuda_memory"),"host_memory":result.get("host_memory"),
-            "stream_memory":result.get("stream_memory"),"lora":result.get("lora")},
+            "stream_memory":result.get("stream_memory"),"memory":result.get("memory"),"lora":result.get("lora")},
             video_path=result["video_path"],audio_path=result["audio_path"],elapsed_seconds=time.perf_counter()-started)
     except Exception as exc:
         with lock: state.update(state="error",stage="Failed",error=f"{type(exc).__name__}: {exc}",elapsed_seconds=time.perf_counter()-started)
@@ -103,7 +119,7 @@ def runtime():
     return jsonify({"torch":torch.__version__,"cuda":torch.cuda.is_available(),
       "gpu":torch.cuda.get_device_name(0) if torch.cuda.is_available() else None,
       "capability":list(torch.cuda.get_device_capability(0)) if torch.cuda.is_available() else None,
-      "native_kernel":"downloads and SHA-1 verifies on first run","attention":"Kitchen INT8 sparse 64Q x 32KV · SM75+"})
+      "native_kernel":"downloaded and SHA-1 verified only when sparse backend is selected","available_backends":["dense streamed","Triton streamed","Kitchen INT8 sparse 64Q x 32KV"]})
 
 @app.post("/api/upload-image")
 def upload_image():
@@ -137,7 +153,7 @@ def run():
     try:
         args={"prompt":str(d.get("prompt","")).strip(),"width":int(d.get("width",480)),"height":int(d.get("height",480)),
           "frames":int(d.get("frames",39)),"steps":int(d.get("steps",4)),"seed":int(d.get("seed",42)),
-          "fps":float(d.get("fps",24)),"sampler":str(d.get("sampler","euler")),"budget":float(d.get("budget",.30)),
+          "fps":float(d.get("fps",24)),"sampler":str(d.get("sampler","euler")),"attention_backend":str(d.get("attention_backend","dense")),"budget":float(d.get("budget",.30)),
           "image_path":str(d.get("image_path","")).strip(),"lora_path":str(d.get("lora_path","")).strip(),
           "lora_strength":float(d.get("lora_strength",1)),"mystic_lora_path":str(d.get("mystic_lora_path","")).strip(),
           "mystic_lora_strength":float(d.get("mystic_lora_strength",.9))}
@@ -146,6 +162,7 @@ def run():
         if args["frames"]<5 or (args["frames"]-5)%17:raise ValueError("Frames must be 5 + 17*n (5, 22, 39, ...).")
         if args["steps"]<1 or args["fps"]<=0:raise ValueError("Steps and FPS must be positive.")
         if args["sampler"] not in {"euler","res_multistep"}:raise ValueError("Unsupported sampler.")
+        if args["attention_backend"] not in {"dense","triton","sparse"}:raise ValueError("Unsupported attention backend.")
         if not .05<=args["budget"]<=1:raise ValueError("Budget must be between 0.05 and 1.0.")
         if args["image_path"] and (not selected_image or str(selected_image)!=args["image_path"] or not Path(args["image_path"]).is_file()):
             raise ValueError("Selected first-frame image is unavailable; upload it again.")
