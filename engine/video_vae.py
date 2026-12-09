@@ -249,9 +249,9 @@ class H3ImageConditionEncoder:
         del pixels
         x = x.mul(2.0).sub_(1.0)
         device = torch.device("cuda:0")
-        self.model.encoder.to(device)
-        self.model.quant_conv.to(device)
         try:
+            self.model.encoder.to(device)
+            self.model.quant_conv.to(device)
             x = x.to(device=device, dtype=self.model.compute_dtype)
             x = ((x + 1.0) * 0.5 - self.model.pixel_mean.to(x)) / self.model.pixel_std.to(x)
 
