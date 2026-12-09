@@ -105,6 +105,7 @@ class StandaloneH3Model:
         keyframes: list[dict] | None = None,
         trim_working_set: bool = False,
         trim_interval_blocks: int = 10,
+        keep_hidden_on_cuda: bool = False,
         progress_callback: Callable[[int, int], None] | None = None,
     ) -> dict:
         if width <= 0 or height <= 0 or width % 32 or height % 32:
@@ -168,6 +169,7 @@ class StandaloneH3Model:
                 # starve the desktop. Evict those mapped pages periodically.
                 trim_working_set=bool(trim_working_set),
                 trim_interval_blocks=int(trim_interval_blocks),
+                keep_hidden_on_cuda=bool(keep_hidden_on_cuda),
                 print_block_progress=True,
                 print_memory_stats=False,
             )
