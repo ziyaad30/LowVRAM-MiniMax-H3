@@ -277,6 +277,7 @@ class H3ImageConditionEncoder:
                 mean - self.model.latents_mean.to(mean)
             ) / self.model.latents_std.to(mean)
             latent = latent.detach().to(device="cpu", dtype=torch.float32).contiguous()
+            del posterior, mean
         finally:
             self.model.encoder.to("cpu")
             self.model.quant_conv.to("cpu")
