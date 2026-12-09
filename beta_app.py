@@ -9,7 +9,7 @@ from flask import Flask, jsonify, render_template, request, send_from_directory,
 
 from management.settings import SETTINGS
 
-DEFAULT_TURBO_LORA = Path(r"C:\\Users\\User\\PycharmProjects\\pythonProject\\models\\loras\\minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors")
+DEFAULT_TURBO_LORA = Path(r"C:\Users\User\PycharmProjects\pythonProject\models\loras\minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors")
 from runtime.device_probe import collect_device_status
 from runtime.jobs import GenerationJobManager
 
