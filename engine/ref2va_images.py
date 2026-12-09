@@ -49,20 +49,30 @@ def resolve_reference_image_size(
 
 
 def prepare_reference_image(image: Image.Image) -> tuple[Image.Image, dict[str, Any]]:
-    """RGB/LANCZOS resize to Ref2VA's independent reference canvas; never crop."""
+    """Use Magic Kernel Sharp on an independent REF2VA reference canvas.
+
+    Unlike FL2VA target-frame preprocessing, REF2VA references must not be
+    resized-to-cover or center-cropped: each image retains its own aspect ratio.
+    """
     if not isinstance(image, Image.Image):
         raise TypeError("Reference must be a PIL image.")
+    import scalerack
+
     source = image.convert("RGB")
     source_width, source_height = source.size
     width, height = resolve_reference_image_size(source_width, source_height)
     if source.size != (width, height):
-        source = source.resize((width, height), Image.Resampling.LANCZOS)
+        source = scalerack.magic_kernel_sharp(
+            source, width=width, height=height, version=2021
+        )
     return source, {
         "source_width": source_width,
         "source_height": source_height,
         "width": width,
         "height": height,
-        "resize_policy": "max_short_edge_2048_no_upscale_nearest_32",
+        "resize_policy": "magic_kernel_sharp_v2021_max_short_edge_2048_no_upscale_nearest_32",
+        "resize_kernel": "scalerack_magic_kernel_sharp",
+        "resize_version": 2021,
         "cropped": False,
     }
 
