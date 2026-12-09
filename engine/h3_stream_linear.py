@@ -15,7 +15,7 @@ Memory:
     - No pinned-memory staging buffers.
 
 CUDA projections:
-    - CUDA row tile minimum: 2048.
+    - CUDA row tile minimum: 128 (standalone FL2VA defaults to 256).
     - Activations transferred once per projection.
     - Weight tiles transferred once.
     - FP32 weights and FP32 matmul retained.
