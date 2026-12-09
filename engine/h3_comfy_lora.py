@@ -100,13 +100,14 @@ class H3ComfyTurboLoRA:
                 elif shape != ():
                     raise ValueError(f"Invalid LoRA alpha shape: {key}={shape}")
             self.ranks = sorted(ranks)
-            self.pair_count = 52 * len(TARGETS)
+            self.base_modules = 52 * len(TARGETS)
+            self.projection_updates = 52 * 6
             self.metadata = f.metadata() or {}
 
         print(
             f"[H3 Turbo LoRA] validated {self.path.name}: "
             f"{self.file_size_bytes / (1024 ** 3):.2f} GiB, "
-            f"{self.pair_count} target modules, ranks={self.ranks}, "
+            f"{self.base_modules} fused target modules / {self.projection_updates} projection updates, ranks={self.ranks}, "
             f"strength={self.strength:g}",
             flush=True,
         )
@@ -116,7 +117,8 @@ class H3ComfyTurboLoRA:
             "status": "validated_and_applied",
             "file": self.path.name,
             "size_gib": round(self.file_size_bytes / (1024 ** 3), 3),
-            "target_modules": self.pair_count,
+            "fused_target_modules": self.base_modules,
+            "projection_updates": self.projection_updates,
             "ranks": self.ranks,
             "strength": self.strength,
             "format": "ComfyUI fused-QKV safetensors",
