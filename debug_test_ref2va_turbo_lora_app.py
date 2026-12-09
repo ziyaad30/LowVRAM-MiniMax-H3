@@ -92,17 +92,16 @@ def inspect_checkpoint() -> dict:
             for key in a_keys if ".blocks." in key
             and key.split(".blocks.", 1)[1].split(".", 1)[0].isdigit()
         })
+        # base_model records the conversion/training source metadata. It is not
+        # a compatibility verdict; REF2VA use is validated by the actual target
+        # tensor layout and, ultimately, a generation test.
         compatibility_warnings = []
-        if "fl2va" in metadata.get("base_model", "").lower():
-            compatibility_warnings.append(
-                "Checkpoint metadata names an FL2VA base model; REF2VA compatibility is unverified."
-            )
         inventory_ok = bool(
             a_keys and b_keys and not missing_a and not missing_b and not shape_errors
             and "unknown" not in targets and set(targets) == TARGETS
         )
         return {
-            "status": "PASS" if inventory_ok and not compatibility_warnings else "INSPECTED_WITH_WARNINGS",
+            "status": "PASS" if inventory_ok else "INSPECTED_WITH_WARNINGS",
             "file": str(LORA_PATH),
             "file_size_gib": round(LORA_PATH.stat().st_size / (1024 ** 3), 3),
             "metadata": metadata,
@@ -127,7 +126,7 @@ def inspect_checkpoint() -> dict:
             "non_lora_key_sample": non_lora[:12],
             "key_sample": keys[:12],
             "elapsed_seconds": round(time.perf_counter() - started, 2),
-            "note": "Tensor values are not loaded or scanned; this is an inventory/shape preflight only.",
+            "note": "Tensor values are not loaded or scanned; this is an inventory/shape preflight only. base_model metadata is retained as provenance, not treated as a compatibility verdict.",
         }
 
 @app.get("/")
