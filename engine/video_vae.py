@@ -143,8 +143,6 @@ class H3VideoDecoder:
 class H3ImageConditionEncoder:
     """Load only the H3 video-VAE encoder and encode one reference image."""
     def __init__(self, checkpoint: str | Path):
-        if not torch.cuda.is_available():
-            raise RuntimeError("H3 image conditioning requires CUDA.")
         self.checkpoint = Path(checkpoint).expanduser().resolve()
         print(f"[H3 I2V] Loading video-VAE encoder: {self.checkpoint}", flush=True)
         self.model = load_h3_video_vae(
@@ -250,19 +248,14 @@ class H3ImageConditionEncoder:
         x = pixels.movedim(-1, 1).movedim(1, 0).unsqueeze(0)
         del pixels
         x = x.mul(2.0).sub_(1.0)
-        device = torch.device("cuda:0")
-        previous_deterministic = torch.backends.cudnn.deterministic
-        previous_benchmark = torch.backends.cudnn.benchmark
+        # Guide encoding runs on CPU: even a single native 17-frame,
+        # full-resolution 512px temporal window can request a huge CUDA
+        # Conv3D workspace. Keep the complete spatial canvas; no spatial tiles.
+        device = torch.device("cpu")
         moments = []
         try:
-            self.model.encoder.to(device)
-            self.model.quant_conv.to(device)
-
-            # cuDNN's fastest 3D-convolution heuristic can request an enormous
-            # temporary workspace for full-grid 512px video. The deterministic
-            # algorithm selection avoids that unbounded workspace on 4GB GPUs.
-            torch.backends.cudnn.deterministic = True
-            torch.backends.cudnn.benchmark = False
+            self.model.encoder.to(device=device, dtype=torch.float32)
+            self.model.quant_conv.to(device=device, dtype=torch.float32)
 
             clip_length = int(self.model.clip_length)
             total_clips = (frame_count + clip_length - 1) // clip_length
@@ -272,7 +265,7 @@ class H3ImageConditionEncoder:
                     flush=True,
                 )
                 clip = x[:, :, start:start + clip_length].to(
-                    device=device, dtype=self.model.compute_dtype
+                    device=device, dtype=torch.float32
                 )
                 short = clip_length - clip.shape[2]
                 if short > 0:
@@ -302,13 +295,10 @@ class H3ImageConditionEncoder:
             latent = latent.detach().to(device="cpu", dtype=torch.float32).contiguous()
             del posterior, mean
         finally:
-            torch.backends.cudnn.deterministic = previous_deterministic
-            torch.backends.cudnn.benchmark = previous_benchmark
             self.model.encoder.to("cpu")
             self.model.quant_conv.to("cpu")
             del x
             gc.collect()
-            torch.cuda.empty_cache()
 
         expected_t = ((frame_count - 5) // 17) * 5 + 2
         expected = (1, 24, expected_t, height // 16, width // 16)
