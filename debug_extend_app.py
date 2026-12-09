@@ -40,6 +40,7 @@ app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 * 1024
 _lock = threading.RLock()
 _active_pipeline = None
 _worker = None
+_cancel_requested = threading.Event()
 _state = {
     "state": "idle", "stage": "Waiting", "completed": 0, "total": 0,
     "elapsed_seconds": 0.0, "eta_seconds": None, "result": None,
@@ -374,6 +375,9 @@ def _run_job(args: dict) -> None:
         _set_state(state="running", stage="Preparing synchronized source guide", completed=0, total=0,
                    elapsed_seconds=0.0, eta_seconds=None, error=None, result=None, video_url=None)
         prepared = _prepare_reference(source)
+        if _cancel_requested.is_set():
+            _set_state(state="cancelled", stage="Cancelled before latent encoding")
+            return
         guide_frames = prepared["guide_video_frames"]
         guide_audio_path = prepared["guide_audio_path"]
 
@@ -389,6 +393,8 @@ def _run_job(args: dict) -> None:
         )
         with _lock:
             _active_pipeline = pipeline
+        if _cancel_requested.is_set():
+            pipeline.cancel()
 
         _set_state(stage=f"Encoding {prepared['guide_frames']} synchronized video/audio frames")
         def on_progress(done: int, total: int):
@@ -465,11 +471,17 @@ def _run_job(args: dict) -> None:
             },
         )
     except Exception as exc:
-        _set_state(
-            state="error", stage="Extension failed",
-            error=f"{type(exc).__name__}: {exc}",
-            elapsed_seconds=time.perf_counter() - started,
-        )
+        if _cancel_requested.is_set() or type(exc).__name__ == "GenerationCancelled":
+            _set_state(
+                state="cancelled", stage="Extension cancelled", error=None,
+                elapsed_seconds=time.perf_counter() - started,
+            )
+        else:
+            _set_state(
+                state="error", stage="Extension failed",
+                error=f"{type(exc).__name__}: {exc}",
+                elapsed_seconds=time.perf_counter() - started,
+            )
     finally:
         if pipeline is not None:
             try:
@@ -536,8 +548,9 @@ def api_run():
             "mystic_strength": mystic_strength, "seed": seed,
         }
         with _lock:
-            if _state.get("state") in {"queued", "running"}:
+            if _state.get("state") in {"queued", "running", "cancelling"}:
                 return jsonify({"error": "An extension job is already running."}), 409
+            _cancel_requested.clear()
             _state.update({
                 "state": "queued", "stage": "Queued", "completed": 0, "total": 0,
                 "elapsed_seconds": 0.0, "eta_seconds": None, "result": None,
@@ -562,6 +575,7 @@ def api_cancel():
         pipeline = _active_pipeline
         if _state.get("state") not in {"queued", "running"}:
             return jsonify({"cancelled": False})
+        _cancel_requested.set()
         _state["state"] = "cancelling"
         _state["stage"] = "Cancellation requested"
     if pipeline is not None:
