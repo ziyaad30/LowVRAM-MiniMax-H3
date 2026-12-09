@@ -1,8 +1,8 @@
-"""Streaming loader for the official ComfyUI-format MiniMax-H3 FL2V Turbo LoRA.
+"""Streaming loader for ComfyUI-format MiniMax-H3 fused-projection Turbo LoRAs.
 
-The 1.0 768p file uses fused H3 reference-tree keys. Only one transformer
-block's factors are materialized at a time; the 1.96 GB adapter is never
-loaded as a single state-dict.
+Only one transformer's factors are materialized at a time; the adapter is
+never loaded as a single state-dict. The tensor schema and dimensions, rather
+than the filename or base_model metadata label, determine acceptance.
 """
 from __future__ import annotations
 
@@ -14,7 +14,6 @@ from safetensors import safe_open
 
 from .h3_lora import H3LoRABlock
 
-EXPECTED_FILENAME = "minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors"
 INNER = 7168
 HIDDEN = 5376
 FFN = 14336
@@ -36,10 +35,6 @@ class H3ComfyTurboLoRA:
             raise FileNotFoundError(f"Turbo LoRA not found: {self.path}")
         if not math.isfinite(self.strength) or self.strength < 0:
             raise ValueError("LoRA strength must be finite and nonnegative")
-        if self.path.name != EXPECTED_FILENAME:
-            raise ValueError(
-                f"Expected official file {EXPECTED_FILENAME}; received {self.path.name}"
-            )
         self.file_size_bytes = self.path.stat().st_size
         self.pair_count = 0
         self._validate()
@@ -101,8 +96,9 @@ class H3ComfyTurboLoRA:
                 elif shape != ():
                     raise ValueError(f"Invalid LoRA alpha shape: {key}={shape}")
             self.ranks = sorted(ranks)
-            self.base_modules = 52 * len(TARGETS)
-            self.projection_updates = 52 * 6
+            self.pair_count = len(expected) // 3
+            self.base_modules = self.pair_count
+            self.projection_updates = self.pair_count + 2 * 52
             self.metadata = f.metadata() or {}
 
         print(
@@ -143,6 +139,8 @@ class H3ComfyTurboLoRA:
                 alpha = float(f.get_tensor(f"{base}.alpha").float().item())
                 if not math.isfinite(alpha) or alpha <= 0:
                     raise ValueError(f"Invalid alpha for {base}: {alpha}")
+                if not torch.isfinite(a).all() or not torch.isfinite(b).all():
+                    raise FloatingPointError(f"Non-finite LoRA factors in {base}")
                 scale = alpha / a.shape[0] * self.strength
 
                 if target == "attn.qkv_proj":
