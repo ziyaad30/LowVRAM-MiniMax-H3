@@ -1,0 +1,162 @@
+"""Streaming loader for the official ComfyUI-format MiniMax-H3 FL2V Turbo LoRA.
+
+The 1.0 768p file uses fused H3 reference-tree keys. Only one transformer
+block's factors are materialized at a time; the 1.96 GB adapter is never
+loaded as a single state-dict.
+"""
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+import torch
+from safetensors import safe_open
+
+from .h3_lora import H3LoRABlock
+
+EXPECTED_FILENAME = "minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors"
+INNER = 7168
+HIDDEN = 5376
+FFN = 14336
+
+# ComfyUI reference-tree targets and their fused matrix dimensions.
+TARGETS = {
+    "attn.qkv_proj": (INNER, INNER * 3),
+    "attn.out_proj": (INNER, HIDDEN),
+    "mlp.fc1": (HIDDEN, FFN * 2),
+    "mlp.fc2": (FFN, HIDDEN),
+}
+
+
+class H3ComfyTurboLoRA:
+    def __init__(self, path: str | Path, strength: float = 1.0):
+        self.path = Path(path).expanduser().resolve()
+        self.strength = float(strength)
+        if not self.path.is_file():
+            raise FileNotFoundError(f"Turbo LoRA not found: {self.path}")
+        if not math.isfinite(self.strength) or self.strength < 0:
+            raise ValueError("LoRA strength must be finite and nonnegative")
+        if self.path.name != EXPECTED_FILENAME:
+            raise ValueError(
+                f"Expected official file {EXPECTED_FILENAME}; received {self.path.name}"
+            )
+        self.file_size_bytes = self.path.stat().st_size
+        self.pair_count = 0
+        self._validate()
+
+    @staticmethod
+    def _prefix(scope: str, index: int) -> str:
+        if scope == "blocks":
+            return f"diffusion_model.blocks.{int(index)}"
+        if scope == "token_refiner":
+            return f"diffusion_model.token_refiner.blocks.{int(index)}"
+        raise ValueError(f"Unsupported LoRA scope: {scope}")
+
+    def _validate(self):
+        expected = set()
+        specs = {}
+        for scope, count in (("blocks", 50), ("token_refiner", 2)):
+            for index in range(count):
+                prefix = self._prefix(scope, index)
+                for target, (input_width, output_width) in TARGETS.items():
+                    base = f"{prefix}.{target}"
+                    a_key = f"{base}.lora_A.weight"
+                    b_key = f"{base}.lora_B.weight"
+                    alpha_key = f"{base}.alpha"
+                    expected.update((a_key, b_key, alpha_key))
+                    specs[a_key] = None
+                    specs[b_key] = (output_width, input_width)
+                    specs[alpha_key] = ()
+
+        with safe_open(str(self.path), framework="pt", device="cpu") as f:
+            actual = set(f.keys())
+            missing = sorted(expected - actual)
+            unexpected = sorted(actual - expected)
+            if missing or unexpected:
+                raise ValueError(
+                    "Official ComfyUI Turbo LoRA inventory mismatch: "
+                    f"expected {len(expected)} tensors, found {len(actual)}; "
+                    f"missing={missing[:6]}, unexpected={unexpected[:6]}"
+                )
+            ranks = set()
+            for key in sorted(expected):
+                shape = tuple(f.get_slice(key).get_shape())
+                if key.endswith(".lora_A.weight"):
+                    if len(shape) != 2 or shape[1] != (
+                        INNER if ".attn." in key else
+                        HIDDEN if ".mlp.fc1." in key else FFN
+                    ):
+                        raise ValueError(f"Invalid LoRA A shape: {key}={shape}")
+                    ranks.add(shape[0])
+                elif key.endswith(".lora_B.weight"):
+                    wanted = specs[key]
+                    if shape[0] != wanted[0] or len(shape) != 2:
+                        raise ValueError(f"Invalid LoRA B shape: {key}={shape}")
+                elif shape != ():
+                    raise ValueError(f"Invalid LoRA alpha shape: {key}={shape}")
+            if len(ranks) != 1:
+                raise ValueError(f"Inconsistent Turbo LoRA ranks: {sorted(ranks)}")
+            self.rank = next(iter(ranks))
+            self.pair_count = 52 * len(TARGETS)
+            self.metadata = f.metadata() or {}
+
+        print(
+            f"[H3 Turbo LoRA] validated {self.path.name}: "
+            f"{self.file_size_bytes / (1024 ** 3):.2f} GiB, "
+            f"{self.pair_count} target modules, rank={self.rank}, "
+            f"strength={self.strength:g}",
+            flush=True,
+        )
+
+    def summary(self) -> dict:
+        return {
+            "status": "validated_and_applied",
+            "file": self.path.name,
+            "size_gib": round(self.file_size_bytes / (1024 ** 3), 3),
+            "target_modules": self.pair_count,
+            "rank": self.rank,
+            "strength": self.strength,
+            "format": "ComfyUI fused-QKV safetensors",
+        }
+
+    @torch.inference_mode()
+    def load_block(self, scope: str, index: int, device: str | torch.device):
+        prefix = self._prefix(scope, index)
+        pairs = {}
+        scales = {}
+        device = torch.device(device)
+        with safe_open(str(self.path), framework="pt", device="cpu") as f:
+            for target in TARGETS:
+                base = f"{prefix}.{target}"
+                a = f.get_tensor(f"{base}.lora_A.weight").to(
+                    device=device, dtype=torch.float32
+                ).contiguous()
+                b = f.get_tensor(f"{base}.lora_B.weight").to(
+                    device=device, dtype=torch.float32
+                ).contiguous()
+                alpha = float(f.get_tensor(f"{base}.alpha").float().item())
+                if not math.isfinite(alpha) or alpha <= 0:
+                    raise ValueError(f"Invalid alpha for {base}: {alpha}")
+                scale = alpha / a.shape[0] * self.strength
+
+                if target == "attn.qkv_proj":
+                    if b.shape[0] != INNER * 3:
+                        raise ValueError(f"Invalid fused QKV B shape for {base}: {tuple(b.shape)}")
+                    for name, part in zip(
+                        ("attn.to_q", "attn.to_k", "attn.to_v"),
+                        b.split(INNER, dim=0),
+                    ):
+                        pairs[name] = (a, part.contiguous())
+                        scales[name] = scale
+                elif target == "attn.out_proj":
+                    pairs["attn.to_out.0"] = (a, b)
+                    scales["attn.to_out.0"] = scale
+                elif target == "mlp.fc1":
+                    # The ComfyUI reference checkpoint stores H3's native [gate; value] order.
+                    pairs["ff.net.0.proj"] = (a, b)
+                    scales["ff.net.0.proj"] = scale
+                elif target == "mlp.fc2":
+                    pairs["ff.net.2"] = (a, b)
+                    scales["ff.net.2"] = scale
+
+        return H3LoRABlock(pairs, scales, device)
