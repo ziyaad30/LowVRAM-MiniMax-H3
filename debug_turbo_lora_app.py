@@ -21,7 +21,7 @@ from management.settings import SETTINGS
 from engine.pipeline import H3Pipeline
 
 ROOT = Path(__file__).resolve().parent
-DEFAULT_LORA = Path(r"C:\Users\User\PycharmProjects\pythonProject\models\loras\minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors")"
+DEFAULT_LORA = Path(r"C:\Users\User\PycharmProjects\pythonProject\models\loras\minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors")
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 32 * 1024 * 1024
 _lock = threading.RLock()
