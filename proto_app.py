@@ -137,6 +137,15 @@ audio{width:100%;margin-top:12px}
 footer{text-align:center;color:#5e6879;font-size:9px;padding:23px 0 0;letter-spacing:.4px}
 @media(max-width:980px){.shell{padding:0 16px 24px}main{grid-template-columns:1fr}.header-right{gap:7px}.gpu-chip{display:none}}
 @media(max-width:560px){.panel{padding:16px}.grid{gap:4px 9px}.metrics{grid-template-columns:repeat(3,minmax(0,1fr))}.metric strong{font-size:13px}.actions{grid-template-columns:1fr}.cancel{padding:10px}}
+/* Reference preview cards: shared visual treatment */
+.reference-preview{margin-top:10px;background:linear-gradient(145deg,#111a26,#080d14);border:1px solid #303d50;border-radius:12px;overflow:hidden;box-shadow:0 8px 22px #0003}
+.reference-preview-media{height:220px;display:flex;align-items:center;justify-content:center;padding:10px;background:radial-gradient(ellipse at center,#172130,#080d14 72%);border-bottom:1px solid #263244}
+.reference-preview-media img{display:block;max-width:100%;max-height:200px;width:100%;height:100%;object-fit:contain;object-position:center;border-radius:5px}
+.reference-preview-meta{padding:9px 11px;display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0}
+.reference-preview-name{font-size:10px;font-weight:700;color:#dce4ef;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.reference-preview-dimensions{font-size:9px;color:#8492a7;white-space:nowrap;font-variant-numeric:tabular-nums}
+.reference-preview-empty{height:100px;display:grid;place-items:center;color:#818b9c;font-size:10px}
+
 </style>
 </head>
 <body>
@@ -179,7 +188,10 @@ footer{text-align:center;color:#5e6879;font-size:9px;padding:23px 0 0;letter-spa
         <div class="image-zone">
           <div class="image-head"><strong>FIRST FRAME · OPTIONAL I2V</strong><button class="remove" id="removeImage" type="button" disabled>Remove image</button></div>
           <input id="image" name="image" type="file" accept="image/png,image/jpeg,image/webp">
-          <img id="imagePreview" alt="First-frame preview">
+          <div class="reference-preview" id="referencePreview" hidden>
+            <div class="reference-preview-media"><img id="imagePreview" alt="First-frame preview"></div>
+            <div class="reference-preview-meta"><span class="reference-preview-name" id="imagePreviewName"></span><span class="reference-preview-dimensions" id="imagePreviewDimensions"></span></div>
+          </div>
           <div class="field-note" id="imageNote">No image selected. Leave empty for text-to-video.</div>
         </div>
         <div class="grid" style="margin-top:10px">
@@ -263,8 +275,9 @@ function setBusy(busy){$('generateButton').disabled=busy;$('cancelButton').disab
 function updateDurationGuide(){const fps=Math.max(0.01,Number($('fps').value)||24);$('durationFps').textContent='At '+fps+' FPS';const counts=[22,39,56,73,90];$('durationRows').innerHTML=counts.map(n=>'<tr><td>'+n+'</td><td>'+(n/fps).toFixed(2)+' sec</td></tr>').join('');}
 $('fps').addEventListener('input',updateDurationGuide);updateDurationGuide();
 function updateMode(){const i=$('image').files.length>0;$('modePill').textContent=i?'IMAGE TO VIDEO':'TEXT TO VIDEO';$('imageNote').textContent=i?$('image').files[0].name+' · First-frame conditioning enabled':'No image selected. Leave empty for text-to-video.';}
-$('image').addEventListener('change',()=>{const f=$('image').files[0];if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=null;if(f){previewUrl=URL.createObjectURL(f);$('imagePreview').src=previewUrl;$('imagePreview').style.display='block';$('removeImage').disabled=false;}else{$('imagePreview').removeAttribute('src');$('imagePreview').style.display='none';$('removeImage').disabled=true;}updateMode();});
-$('removeImage').addEventListener('click',()=>{$('image').value='';if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=null;$('imagePreview').removeAttribute('src');$('imagePreview').style.display='none';$('removeImage').disabled=true;updateMode();});
+function clearImagePreview(){if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=null;$('imagePreview').removeAttribute('src');$('referencePreview').hidden=true;$('imagePreviewName').textContent='';$('imagePreviewDimensions').textContent='';}
+$('image').addEventListener('change',()=>{const f=$('image').files[0];clearImagePreview();if(f){previewUrl=URL.createObjectURL(f);$('imagePreview').src=previewUrl;$('referencePreview').hidden=false;$('imagePreviewName').textContent=f.name;$('imagePreviewDimensions').textContent='Loading…';$('imagePreview').onload=()=>{$('imagePreviewDimensions').textContent=$('imagePreview').naturalWidth+' × '+$('imagePreview').naturalHeight+' · '+(f.size/1048576).toFixed(2)+' MB'};$('removeImage').disabled=false;}else{$('removeImage').disabled=true;}updateMode();});
+$('removeImage').addEventListener('click',()=>{$('image').value='';clearImagePreview();$('removeImage').disabled=true;updateMode();});
 async function refresh(){
  try{
   const response=await fetch('/api/state',{cache:'no-store'}),s=await response.json();
