@@ -33,6 +33,7 @@ from .h3_engine import (
     require,
 )
 from .h3_comfy_lora import H3ComfyTurboLoRA
+from .h3_mystic_ref2va_lora import H3MysticRef2VALoRA
 from .h3_scheduler import H3FlowScheduler
 from .h3_stream_linear import GGUF
 from .h3_transformer_ops import H3TransformerBlock
@@ -67,7 +68,7 @@ class Ref2VAInferenceEngine(H3InferenceEngine):
         trim_interval_blocks: int = 10,
         keep_hidden_on_cuda: bool = False,
         sparse_video_budget: float = 0.30,
-        lora: H3ComfyTurboLoRA | None = None,
+        lora: H3ComfyTurboLoRA | H3MysticRef2VALoRA | None = None,
     ):
         if text_states.ndim != 2 or text_states.shape[1] != 5120:
             raise ValueError("REF2VA conditioning must have shape [tokens,5120].")
