@@ -3,6 +3,7 @@ from __future__ import annotations
 import ctypes
 import gc
 import math
+import os
 import time
 import numpy as np
 import torch
@@ -34,12 +35,17 @@ FRAME_PER_TOKEN = (1, 4, 4, 4, 4)
 FRAME_RESCALE = 5.0 / 3.0
 PATCH_SIZE = (1, 2, 2)
 
-# Conservative settings for the GTX 1650 4 GB.
-CUDA_ROW_TILE = 128
+# Memory-bounded performance defaults for the GTX 1650 4 GB.
+# Each value can be lowered through an environment variable if a system
+# encounters memory pressure; the numerical algorithm is otherwise unchanged.
+CUDA_ROW_TILE = int(os.environ.get("H3_CUDA_ROW_TILE", "256"))
 CPU_ROW_TILE = 128
 TOKEN_TILE = 2
-QUERY_CHUNK = 16
-KEY_CHUNK = 128
+QUERY_CHUNK = int(os.environ.get("H3_QUERY_CHUNK", "64"))
+KEY_CHUNK = int(os.environ.get("H3_KEY_CHUNK", "256"))
+
+if min(CUDA_ROW_TILE, CPU_ROW_TILE, TOKEN_TILE, QUERY_CHUNK, KEY_CHUNK) < 1:
+    raise RuntimeError("H3 tile and attention chunk settings must be positive.")
 
 
 def require(condition: bool, message: str) -> None:
