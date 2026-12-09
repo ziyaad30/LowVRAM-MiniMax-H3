@@ -842,6 +842,8 @@ class H3TransformerBlock(torch.nn.Module):
             position_ids,
             inv_freq,
             mlp_chunk_rows: int | None = None,
+            sparse_video_start: int | None = None,
+            sparse_video_budget: float | None = None,
     ):
         """
         hidden_states:
@@ -1019,14 +1021,15 @@ class H3TransformerBlock(torch.nn.Module):
         # FULL NON-CAUSAL SELF-ATTENTION
         # ----------------------------------------------------
 
-        attention_fn = _triton_streamed_attention if self.use_triton_attention else streamed_attention
-        attention = attention_fn(
-            q,
-            k,
-            v,
-            query_chunk=self.query_chunk,
-            key_chunk=self.key_chunk,
-        )
+        if sparse_video_budget is not None:
+            from .h3_sparse_native.attention import sparse_video_attention
+            attention = sparse_video_attention(
+                q, k, v, video_start=int(sparse_video_start),
+                video_budget=float(sparse_video_budget),
+            )
+        else:
+            attention_fn = _triton_streamed_attention if self.use_triton_attention else streamed_attention
+            attention = attention_fn(q, k, v, query_chunk=self.query_chunk, key_chunk=self.key_chunk)
         if self.print_internal_diagnostics:
             _print_tensor_summary(f"B{self.block_index + 1} attention result", attention)
 
