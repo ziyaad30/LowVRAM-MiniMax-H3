@@ -361,7 +361,7 @@ class Ref2VAModel(StandaloneH3Model):
         seed: int = 42,
         video_shift: float = 12.0,
         audio_shift: float = 3.0,
-        sampler: str = "res_multistep",
+        sampler: str = "euler",
         trim_working_set: bool = True,
         trim_interval_blocks: int = 10,
         keep_hidden_on_cuda: bool = False,
