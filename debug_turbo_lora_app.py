@@ -230,7 +230,7 @@ def run():
                 tmp.write(image.stream.read())
                 image_path = Path(tmp.name)
 
-        mystic_value = request.form.get("mystic_lora_path", "").strip()
+        mystic_value = request.form.get("mystic_lora_path", str(DEFAULT_MYSTIC_LORA)).strip()
         mystic_lora_path = Path(mystic_value).expanduser() if mystic_value else None
         if mystic_lora_path is not None and not mystic_lora_path.is_absolute():
             mystic_lora_path = (ROOT / mystic_lora_path).resolve()
