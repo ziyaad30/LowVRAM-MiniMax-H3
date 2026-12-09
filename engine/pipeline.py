@@ -77,6 +77,7 @@ class H3Pipeline:
         trim_working_set: bool = True,
         trim_interval_blocks: int = 10,
         keep_hidden_on_cuda: bool = False,
+        use_triton_attention: bool = False,
         image_path: str | Path | None = None,
         progress_callback: Callable[[int, int], None] | None = None,
     ) -> dict:
@@ -126,6 +127,7 @@ class H3Pipeline:
                 trim_working_set=trim_working_set,
                 trim_interval_blocks=trim_interval_blocks,
                 keep_hidden_on_cuda=keep_hidden_on_cuda,
+                use_triton_attention=use_triton_attention,
                 progress_callback=report_progress,
             )
         finally:
