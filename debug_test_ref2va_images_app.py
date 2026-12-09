@@ -204,8 +204,8 @@ def qwen_image_test():
     if total_bytes > 140 * 1024 * 1024:
         return jsonify({"error": "Combined image uploads exceed 140 MiB."}), 413
     with _lock:
-        if _qwen_state["status"] == "running":
-            return jsonify({"error": "A Qwen test is already running."}), 409
+        if _qwen_state["status"] == "running" or _state["status"] == "running":
+            return jsonify({"error": "Another REF2VA image/VAE test is already running."}), 409
         _qwen_state.update(status="running", stage="Starting shared-image test", result=None, error=None)
     threading.Thread(target=_qwen_image_worker, args=(prompt, images), daemon=True,
                      name="h3-ref2va-qwen-image-test").start()
@@ -257,8 +257,8 @@ def encode():
     if total_bytes > 140 * 1024 * 1024:
         return jsonify({"error": "Combined image uploads exceed 140 MiB."}), 413
     with _lock:
-        if _state["status"] == "running":
-            return jsonify({"error": "An image-reference test is already running."}), 409
+        if _state["status"] == "running" or _qwen_state["status"] == "running":
+            return jsonify({"error": "Another REF2VA image/VAE test is already running."}), 409
         _state.update(status="running", stage="Starting image-reference encoding", result=None, error=None)
     threading.Thread(target=_worker, args=(payloads,), daemon=True,
                      name="h3-ref2va-image-reference-test").start()
