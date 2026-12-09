@@ -29,6 +29,7 @@ VIDEO_SHIFT = 12.0
 AUDIO_SHIFT = 3.0
 DEFAULT_FPS = 24.0
 VISUAL_COND_TIMESTEP = 0.999
+AUDIO_COND_TIMESTEP = 1.0
 
 FRAME_PER_TOKEN = (1, 4, 4, 4, 4)
 FRAME_RESCALE = 5.0 / 3.0
@@ -675,7 +676,7 @@ class H3InferenceEngine:
         t_video = 1.0 - float(sigma_video)
         t_audio = 1.0 - float(sigma_audio)
         t_condition = max(t_video, VISUAL_COND_TIMESTEP)
-        t_condition_audio = 1.0
+        t_condition_audio = AUDIO_COND_TIMESTEP
 
         timestep_values = {t_video, t_audio}
         if self.keyframe_embeds:
