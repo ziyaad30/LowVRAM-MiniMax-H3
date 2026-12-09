@@ -49,6 +49,14 @@ btn.addEventListener('click',async()=>{
  }catch(e){status.textContent='Request failed';report.textContent=String(e);}
  finally{btn.disabled=false;}
 });
+validateBtn.addEventListener('click',async()=>{
+ validateBtn.disabled=true;status.textContent='Validating all 50 blocks and exercising LoRA projections one block at a time…';report.textContent='Working…';
+ try{
+  const r=await fetch('/api/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:document.getElementById('path').value})});
+  const d=await r.json();report.textContent=JSON.stringify(d,null,2);status.textContent=r.ok?'H3 adapter validation complete.':'Validation failed.';
+ }catch(e){status.textContent='Request failed';report.textContent=String(e);}
+ finally{validateBtn.disabled=false;}
+});
 </script></body></html>"""
 
 
