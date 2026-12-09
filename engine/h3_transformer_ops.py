@@ -320,8 +320,10 @@ def _triton_streamed_attention(q, k, v, query_chunk=32, key_chunk=64):
         raise ValueError(f"Unsupported Triton attention shape: {tuple(q.shape)}")
     if q.device.type != "cuda":
         raise RuntimeError("Triton attention requires CUDA tensors")
-    if query_chunk not in (16, 32) or key_chunk not in (32, 64, 128):
-        raise ValueError("Unsupported Triton attention tile configuration")
+    if query_chunk < 1 or key_chunk < 1:
+        raise ValueError("Attention chunk sizes must be positive")
+    # Keep the diagnostic kernel's tiles conservative for 4 GB GPUs.
+    block_m, block_n = 32, 64
 
     @triton.jit
     def _kernel(Q, K, V, O, S: tl.constexpr,
@@ -344,12 +346,12 @@ def _triton_streamed_attention(q, k, v, query_chunk=32, key_chunk=64):
             vv_ptrs = V + rk[:, None] * SQ + pid_h * SH + rd[None, :]
             kval = tl.load(kv_ptrs, (rk[None, :] < S), other=0)
             vval = tl.load(vv_ptrs, (rk[:, None] < S), other=0)
-            scores = tl.dot(qv, kval, allow_tf32=False) * scale
+            scores = tl.dot(qv, kval, input_precision="ieee") * scale
             scores = tl.where(rk[None, :] < S, scores, -float("inf"))
             m_ij = tl.maximum(m_i, tl.max(scores, axis=1))
             alpha = tl.exp(m_i - m_ij)
             p = tl.exp(scores - m_ij[:, None])
-            acc = acc * alpha[:, None] + tl.dot(p, vval, allow_tf32=False)
+            acc = acc * alpha[:, None] + tl.dot(p, vval, input_precision="ieee")
             l_i = l_i * alpha + tl.sum(p, axis=1)
             m_i = m_ij
         out = acc / l_i[:, None]
@@ -360,13 +362,39 @@ def _triton_streamed_attention(q, k, v, query_chunk=32, key_chunk=64):
     k = k.contiguous()
     v = v.contiguous()
     output = torch.empty_like(q)
-    _kernel[(triton.cdiv(tokens, query_chunk), heads)](
+    _kernel[(triton.cdiv(tokens, block_m), heads)](
         q, k, v, output, tokens,
         q.stride(0), q.stride(1),
-        query_chunk, key_chunk, 128,
+        block_m, block_n, 128,
         num_warps=4,
     )
     return output
+
+
+@torch.inference_mode()
+def validate_triton_attention() -> dict:
+    """Small CUDA parity gate run before the full Triton diagnostic."""
+    if not torch.cuda.is_available():
+        raise RuntimeError("CUDA is required for Triton attention validation.")
+    torch.manual_seed(731)
+    q = torch.randn((37, NUM_HEADS, HEAD_DIM), device="cuda", dtype=torch.float32)
+    k = torch.randn_like(q)
+    v = torch.randn_like(q)
+    reference = streamed_attention(q, k, v, query_chunk=16, key_chunk=32)
+    actual = _triton_streamed_attention(q, k, v, query_chunk=16, key_chunk=32)
+    torch.cuda.synchronize()
+    max_error = float((actual - reference).abs().max().item())
+    ref_scale = max(float(reference.abs().max().item()), 1.0)
+    relative_max_error = max_error / ref_scale
+    del q, k, v, reference, actual
+    torch.cuda.empty_cache()
+    if not math.isfinite(relative_max_error) or relative_max_error > 2e-4:
+        raise RuntimeError(
+            f"Triton attention parity failed: max_abs={max_error:.3e}, "
+            f"scaled_max={relative_max_error:.3e}"
+        )
+    return {"passed": True, "max_abs_error": max_error,
+            "scaled_max_error": relative_max_error}
 
 
 @torch.inference_mode()
