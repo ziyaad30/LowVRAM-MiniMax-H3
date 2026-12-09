@@ -59,9 +59,9 @@ video,audio{width:100%;margin-top:10px}#result{display:none}.pill{display:inline
 <div class="notice">This is the separate REF2VA image-reference path, not FL2VA first-frame I2V. Reference videos and reference audio are not enabled yet.</div>
 <label for="prompt">VIDEO GENERATION PROMPT</label><textarea id="prompt" placeholder="Describe the video you want to generate…"></textarea>
 <div class="fields">
-<div><label for="width">WIDTH</label><input id="width" type="number" value="480" min="32" step="32"></div>
+<div><label for="width">WIDTH</label><input id="width" type="number" value="256" min="32" step="32"></div>
 <div><label for="height">HEIGHT</label><input id="height" type="number" value="480" min="32" step="32"></div>
-<div><label for="frames">FRAMES</label><input id="frames" type="number" value="39" min="5" step="17"></div>
+<div><label for="frames">FRAMES</label><input id="frames" type="number" value="5" min="5" step="17"></div>
 <div><label for="fps">FPS</label><input id="fps" type="number" value="24" min="1" step="1"></div>
 <div><label for="steps">STEPS</label><input id="steps" type="number" value="4" min="1" step="1"></div>
 <div><label for="seed">SEED</label><input id="seed" type="number" value="42" min="0" step="1"></div>
@@ -247,9 +247,9 @@ def run():
             return jsonify({"error": "A REF2VA generation is already running."}), 409
     try:
         prompt = str(request.form.get("prompt", "")).strip()
-        width = int(request.form.get("width", 480))
-        height = int(request.form.get("height", 480))
-        frames = int(request.form.get("frames", 39))
+        width = int(request.form.get("width", 256))
+        height = int(request.form.get("height", 256))
+        frames = int(request.form.get("frames", 5))
         fps = float(request.form.get("fps", 24))
         steps = int(request.form.get("steps", 4))
         seed = int(request.form.get("seed", 42))
