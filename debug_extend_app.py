@@ -403,6 +403,13 @@ def _run_job(args: dict) -> None:
 
         _set_state(stage=f"Encoding {prepared['guide_frames']} synchronized video/audio frames")
         sampling_started = None
+        def on_stage(stage: str):
+            _set_state(
+                stage=stage,
+                elapsed_seconds=time.perf_counter() - started,
+                eta_seconds=None,
+            )
+
         def on_progress(done: int, total: int):
             nonlocal sampling_started
             now = time.perf_counter()
@@ -438,6 +445,7 @@ def _run_job(args: dict) -> None:
             guide_audio_path=guide_audio_path,
             guide_frame_index=0,
             progress_callback=on_progress,
+            stage_callback=on_stage,
         )
         generated_video = Path(result["video_path"]).resolve()
         generated_audio = Path(result["audio_path"]).resolve()
