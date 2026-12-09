@@ -111,7 +111,7 @@ def inspect_ref2va_qwen_support() -> dict[str, Any]:
 
 
 def run_ref2va_qwen_runtime_preflight() -> dict[str, Any]:
-    """Load Qwen + mmproj on CPU and verify MTMD reports Qwen vision/M-RoPE."""
+    """Load Qwen + mmproj with partial CUDA offload and verify vision/M-RoPE."""
     import time
 
     started = time.perf_counter()
@@ -125,18 +125,20 @@ def run_ref2va_qwen_runtime_preflight() -> dict[str, Any]:
     from llama_cpp import Llama
     mtmd = importlib.import_module("llama_cpp.mtmd_cpp")
 
-    # CPU-only preflight avoids taking VRAM away from the H3 VAE/transformer.
+    # The image encoder runs after the H3 image VAE has been closed, so
+    # Qwen can use CUDA without competing with the VAE or REF2VA transformer.
+    qwen_gpu_layers = 25
     llm = Llama(
         model_path=str(model_path),
         n_ctx=512,
         n_batch=128,
-        n_gpu_layers=0,
+        n_gpu_layers=qwen_gpu_layers,
         verbose=False,
     )
     mtmd_ctx = None
     try:
         params = mtmd.mtmd_context_params_default()
-        params.use_gpu = False
+        params.use_gpu = True
         params.print_timings = False
         mtmd_ctx = mtmd.mtmd_init_from_file(
             str(mmproj_path).encode("utf-8"),
@@ -155,7 +157,9 @@ def run_ref2va_qwen_runtime_preflight() -> dict[str, Any]:
             "status": "LOADED_VISION_MROPE_OK",
             "language_model": model_path.name,
             "mmproj": mmproj_path.name,
-            "load_device": "CPU",
+            "load_device": "CUDA + CPU offload",
+            "n_gpu_layers": qwen_gpu_layers,
+            "mmproj_gpu": True,
             "vision_supported": vision,
             "mrope_supported": mrope,
             "elapsed_seconds": round(time.perf_counter() - started, 2),
@@ -166,6 +170,15 @@ def run_ref2va_qwen_runtime_preflight() -> dict[str, Any]:
         if mtmd_ctx:
             mtmd.mtmd_free(mtmd_ctx)
         llm.close()
+        del llm
+        # Qwen and the vision mmproj are deliberately short-lived. Return all
+        # CUDA allocations before ClipProj or the REF2VA checkpoint is loaded.
+        import gc
+        import torch
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+            torch.cuda.empty_cache()
 
 
 
@@ -205,15 +218,23 @@ def run_ref2va_qwen_image_test(
     if not hasattr(binding, "llama_get_layer_output"):
         raise RuntimeError("Custom llama_get_layer_output API is missing.")
 
-    # Keep this CPU-only: REF2VA's transformer/VAE owns the scarce CUDA memory.
-    llm = Llama(model_path=str(model_path), n_ctx=4096, n_batch=512,
-                n_gpu_layers=0, verbose=False)
+    # The H3 reference VAE has already been closed by the pipeline. Give Qwen
+    # a staged CUDA window, with 25 transformer layers offloaded. The full
+    # image chunk must fit in one decode micro-batch so layer-output capture
+    # returns every image position, not merely the final 504-row slice.
+    qwen_gpu_layers = 25
+    capture_batch = 4096
+    llm = Llama(
+        model_path=str(model_path), n_ctx=4096,
+        n_batch=capture_batch, n_ubatch=capture_batch,
+        n_gpu_layers=qwen_gpu_layers, verbose=False,
+    )
     mtmd_ctx = None
     chunks = None
     bitmaps = []
     try:
         params = mtmd.mtmd_context_params_default()
-        params.use_gpu = False
+        params.use_gpu = True
         params.print_timings = False
         params.n_threads = max(1, min(8, int(getattr(llm, "n_threads", 4))))
         mtmd_ctx = mtmd.mtmd_init_from_file(str(mmproj_path).encode("utf-8"),
@@ -359,7 +380,11 @@ def run_ref2va_qwen_image_test(
         result = {
             "status": "PASS",
             "stage": "Qwen3-VL multimodal image evaluation + hidden-state capture",
-            "load_device": "CPU",
+            "load_device": "CUDA + CPU offload",
+            "n_gpu_layers": qwen_gpu_layers,
+            "n_batch": capture_batch,
+            "n_ubatch": capture_batch,
+            "mmproj_gpu": True,
             "vision_supported": True,
             "mrope_supported": True,
             "reference_count": len(prepared_images),
