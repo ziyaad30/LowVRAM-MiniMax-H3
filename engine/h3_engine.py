@@ -508,6 +508,7 @@ class H3InferenceEngine:
         trim_working_set: bool = False,
         trim_interval_blocks: int = 10,
         keep_hidden_on_cuda: bool = False,
+        use_triton_attention: bool = False,
         print_tensor_stats: bool = False,
         print_block_progress: bool = True,
         print_memory_stats: bool = False,
@@ -521,6 +522,9 @@ class H3InferenceEngine:
                 f"H3 requires {NUM_BLOCKS} registered transformer block modules."
             )
         self.transformer_blocks = transformer_blocks
+        self.use_triton_attention = bool(use_triton_attention)
+        for block in self.transformer_blocks:
+            block.use_triton_attention = self.use_triton_attention
         self.seed = int(seed)
         self.lora = lora
         self.trim_working_set = bool(trim_working_set)
