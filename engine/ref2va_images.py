@@ -7,7 +7,6 @@ video-latent blocks. It does not perform transformer sampling.
 from __future__ import annotations
 
 import gc
-import math
 from pathlib import Path
 from typing import Any
 
@@ -113,11 +112,11 @@ class Ref2VAImageEncoder:
         pixels = pixels.to(torch.float32).div_(255.0)
         pixels = pixels.movedim(-1, 0).unsqueeze(0).unsqueeze(2)
         device = torch.device("cuda:0")
-        self.model.encoder.to(device=device, dtype=self.model.compute_dtype)
-        self.model.quant_conv.to(device=device, dtype=self.model.compute_dtype)
+        self.model.encoder.to(device=device, dtype=torch.float16)
+        self.model.quant_conv.to(device=device, dtype=torch.float16)
         try:
-            pixels = pixels.to(device=device, dtype=self.model.compute_dtype)
-            pixels = ((pixels * 2.0 - 1.0 + 1.0) * 0.5 - self.model.pixel_mean.to(pixels)) / self.model.pixel_std.to(pixels)
+            pixels = pixels.to(device=device, dtype=torch.float16)
+            pixels = (pixels - self.model.pixel_mean.to(pixels)) / self.model.pixel_std.to(pixels)
             moments = self.model._encode(pixels).float()[:, :, -1:]
             mean, logvar = moments.chunk(2, dim=1)
             logvar = logvar.clamp(-30.0, 20.0)
