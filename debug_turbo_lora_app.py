@@ -21,7 +21,7 @@ from management.settings import SETTINGS
 from engine.pipeline import H3Pipeline
 
 ROOT = Path(__file__).resolve().parent
-DEFAULT_LORA = ROOT / "models" / "loras" / "minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors"
+DEFAULT_LORA = Path(r"C:\Users\User\PycharmProjects\pythonProject\models\loras\minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors")"
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 32 * 1024 * 1024
 _lock = threading.RLock()
@@ -50,7 +50,7 @@ video{width:100%;max-height:480px;background:#000}.muted{color:#9aabc0}
 <form id="run">
 <label>First frame <input type="file" name="image" accept="image/png,image/jpeg,image/webp" required></label><br>
 <label>Prompt <input name="prompt" size="64" value="A cinematic scene with natural movement" required></label><br>
-<label>Turbo LoRA file <input name="lora_path" size="86" value="models/loras/minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors" required></label><br>
+<label>Turbo LoRA file <input name="lora_path" size="86" value="C:\\Users\\User\\PycharmProjects\\pythonProject\\models\\loras\\minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors" required></label><br>
 <label>Strength <input name="strength" type="number" value="1.0" min="0" max="2" step="0.05"></label>
 <label>Steps <input name="steps" type="number" value="4" min="1"></label>
 <label>Sampler <select name="sampler"><option value="euler" selected>Euler</option><option value="res_multistep">Res multistep</option></select></label><br>
@@ -201,7 +201,7 @@ def run():
         prompt = request.form.get("prompt", "").strip()
         if not prompt:
             raise ValueError("Enter a prompt.")
-        lora_path = Path(request.form.get("lora_path", "")).expanduser()
+        lora_value = request.form.get("lora_path", "").strip()\n        lora_path = Path(lora_value).expanduser() if lora_value else DEFAULT_LORA
         if not lora_path.is_absolute():
             lora_path = (ROOT / lora_path).resolve()
         if not lora_path.is_file():
