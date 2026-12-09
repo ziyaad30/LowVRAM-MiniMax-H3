@@ -92,20 +92,6 @@ class H3Pipeline:
     ) -> dict:
         if self._cancel_event.is_set():
             raise GenerationCancelled("Generation cancelled before prompt encoding.")
-        turbo_lora = None
-        mystic_lora = None
-        if lora_path is not None and str(lora_path).strip():
-            from .h3_comfy_lora import H3ComfyTurboLoRA
-            turbo_lora = H3ComfyTurboLoRA(lora_path, strength=lora_strength)
-        if mystic_lora_path is not None and str(mystic_lora_path).strip():
-            from .h3_mystic_lora import MysticV5LoRA
-            mystic_lora = MysticV5LoRA(mystic_lora_path, strength=mystic_lora_strength)
-
-        if turbo_lora is not None and mystic_lora is not None:
-            from .h3_multi_lora import H3CombinedLoRA
-            lora = H3CombinedLoRA(turbo_lora, mystic_lora)
-        else:
-            lora = turbo_lora or mystic_lora
         # Qwen context is released after encoding by default; the transformer
         # remains mmap-backed and is reused between generations.
         text_states = encode_prompt(
@@ -175,6 +161,23 @@ class H3Pipeline:
             del guide_video_latent, guide_audio_latent
         if self._cancel_event.is_set():
             raise GenerationCancelled("Generation cancelled after AV guide encoding.")
+
+        # Load adapters only after the CPU/GPU VAE guide encoders have closed.
+        # This avoids overlapping their temporary memory with the LoRA tensors.
+        turbo_lora = None
+        mystic_lora = None
+        if lora_path is not None and str(lora_path).strip():
+            from .h3_comfy_lora import H3ComfyTurboLoRA
+            turbo_lora = H3ComfyTurboLoRA(lora_path, strength=lora_strength)
+        if mystic_lora_path is not None and str(mystic_lora_path).strip():
+            from .h3_mystic_lora import MysticV5LoRA
+            mystic_lora = MysticV5LoRA(mystic_lora_path, strength=mystic_lora_strength)
+        if turbo_lora is not None and mystic_lora is not None:
+            from .h3_multi_lora import H3CombinedLoRA
+            lora = H3CombinedLoRA(turbo_lora, mystic_lora)
+        else:
+            lora = turbo_lora or mystic_lora
+
         model = self._get_model()
         def report_progress(completed: int, total: int) -> None:
             if self._cancel_event.is_set():
