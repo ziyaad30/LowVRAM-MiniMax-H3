@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Window planning and synchronized AV latent stitching for MiniMax H3 continuation.
+"""H3 temporal-grid helpers for AV continuation.
 
-A continuation window repeats a clean video/audio latent overlap as conditioning.
-Only the newly generated suffix is appended, so the cumulative latent timeline
-contains no duplicated frames or audio tokens.
+This module computes valid video/audio latent boundaries and can stitch already
+sampled latent windows. Transformer guide conditioning itself is implemented in
+h3_engine.build_packed_layout; media decoding/encoding lives in the pipeline.
 """
 from __future__ import annotations
 
