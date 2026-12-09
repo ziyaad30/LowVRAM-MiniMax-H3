@@ -305,6 +305,70 @@ def swiglu(x):
 # STREAMED FULL SELF-ATTENTION
 # ============================================================
 
+def _triton_streamed_attention(q, k, v, query_chunk=32, key_chunk=64):
+    """Triton online-softmax attention; full bidirectional context, no score matrix."""
+    try:
+        import triton
+        import triton.language as tl
+    except Exception as exc:
+        raise RuntimeError(f"Triton attention requested but Triton is unavailable: {exc}") from exc
+
+    if q.ndim != 3 or q.shape != k.shape or q.shape != v.shape:
+        raise ValueError("Triton attention expects matching [tokens, heads, 128] Q/K/V")
+    tokens, heads, dim = q.shape
+    if tokens < 1 or dim != 128:
+        raise ValueError(f"Unsupported Triton attention shape: {tuple(q.shape)}")
+    if q.device.type != "cuda":
+        raise RuntimeError("Triton attention requires CUDA tensors")
+    if query_chunk not in (16, 32) or key_chunk not in (32, 64, 128):
+        raise ValueError("Unsupported Triton attention tile configuration")
+
+    @triton.jit
+    def _kernel(Q, K, V, O, S: tl.constexpr,
+                SQ: tl.constexpr, SH: tl.constexpr,
+                BM: tl.constexpr, BN: tl.constexpr, D: tl.constexpr):
+        pid_m = tl.program_id(0)
+        pid_h = tl.program_id(1)
+        rm = pid_m * BM + tl.arange(0, BM)
+        rn = tl.arange(0, BN)
+        rd = tl.arange(0, D)
+        q_ptrs = Q + rm[:, None] * SQ + pid_h * SH + rd[None, :]
+        qv = tl.load(q_ptrs, (rm[:, None] < S), other=0)
+        m_i = tl.full((BM,), -float("inf"), tl.float32)
+        l_i = tl.zeros((BM,), tl.float32)
+        acc = tl.zeros((BM, D), tl.float32)
+        scale = 0.08838834764831845
+        for start in range(0, S, BN):
+            rk = start + rn
+            kv_ptrs = K + rk[None, :] * SQ + pid_h * SH + rd[:, None]
+            vv_ptrs = V + rk[:, None] * SQ + pid_h * SH + rd[None, :]
+            kval = tl.load(kv_ptrs, (rk[None, :] < S), other=0)
+            vval = tl.load(vv_ptrs, (rk[:, None] < S), other=0)
+            scores = tl.dot(qv, kval, allow_tf32=False) * scale
+            scores = tl.where(rk[None, :] < S, scores, -float("inf"))
+            m_ij = tl.maximum(m_i, tl.max(scores, axis=1))
+            alpha = tl.exp(m_i - m_ij)
+            p = tl.exp(scores - m_ij[:, None])
+            acc = acc * alpha[:, None] + tl.dot(p, vval, allow_tf32=False)
+            l_i = l_i * alpha + tl.sum(p, axis=1)
+            m_i = m_ij
+        out = acc / l_i[:, None]
+        out_ptrs = O + rm[:, None] * SQ + pid_h * SH + rd[None, :]
+        tl.store(out_ptrs, out, (rm[:, None] < S))
+
+    q = q.contiguous()
+    k = k.contiguous()
+    v = v.contiguous()
+    output = torch.empty_like(q)
+    _kernel[(triton.cdiv(tokens, query_chunk), heads)](
+        q, k, v, output, tokens,
+        q.stride(0), q.stride(1),
+        query_chunk, key_chunk, 128,
+        num_warps=4,
+    )
+    return output
+
+
 @torch.inference_mode()
 def streamed_attention(
         q,
@@ -582,6 +646,7 @@ class H3TransformerBlock(torch.nn.Module):
         self.block_index = int(block_index)
         self.print_residual_diagnostics = False
         self.print_internal_diagnostics = False
+        self.use_triton_attention = False
 
         # TiledGGUFLinear expects a string for its device argument.
         self.device = torch.device(device)
@@ -905,7 +970,8 @@ class H3TransformerBlock(torch.nn.Module):
         # FULL NON-CAUSAL SELF-ATTENTION
         # ----------------------------------------------------
 
-        attention = streamed_attention(
+        attention_fn = _triton_streamed_attention if self.use_triton_attention else streamed_attention
+        attention = attention_fn(
             q,
             k,
             v,
