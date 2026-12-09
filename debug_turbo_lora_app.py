@@ -58,7 +58,7 @@ video{width:100%;max-height:480px;background:#000}.muted{color:#9aabc0}
 <label>Height <input name="height" type="number" value="480" min="32" step="32"></label>
 <label>Frames <input name="frames" type="number" value="22" min="5" step="17"></label>
 <label>FPS <input name="fps" type="number" value="24" min="1"></label><br>
-<label>Video shift <input name="video_shift" type="number" value="6" min="0.1" step="0.5"></label>
+<label>Video shift <input name="video_shift" type="number" value="12" min="0.1" step="0.5"></label>
 <label>Audio shift <input name="audio_shift" type="number" value="3" min="0.1" step="0.5"></label>
 <label>Seed <input name="seed" type="number" value="42"></label><br>
 <button id="start" type="submit">Run Turbo FL2V test</button><button id="cancel" type="button" disabled>Cancel</button>
@@ -228,7 +228,7 @@ def run():
             "height": int(request.form.get("height", 480)),
             "frames": int(request.form.get("frames", 22)),
             "fps": float(request.form.get("fps", 24)),
-            "video_shift": float(request.form.get("video_shift", 6)),
+            "video_shift": float(request.form.get("video_shift", 12)),
             "audio_shift": float(request.form.get("audio_shift", 3)),
             "seed": int(request.form.get("seed", 42)),
         }
