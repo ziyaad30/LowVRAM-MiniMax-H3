@@ -38,7 +38,7 @@ PAGE = r"""<!doctype html>
 <style>
 body{font:15px Segoe UI,Arial;background:#10151d;color:#e8edf5;margin:26px auto;padding:0 18px;max-width:960px}
 .panel{background:#192331;border:1px solid #344255;border-radius:12px;padding:18px;margin:15px 0}
-label{display:inline-block;margin:7px 14px 7px 0}input,select{margin:5px;padding:7px;background:#10151d;color:#e8edf5;border:1px solid #53647a;border-radius:6px}
+label{display:inline-block;margin:7px 14px 7px 0}input,select,textarea{margin:5px;padding:7px;background:#10151d;color:#e8edf5;border:1px solid #53647a;border-radius:6px}textarea{display:block;box-sizing:border-box;width:min(100% - 10px,760px);min-height:104px;resize:vertical;font:inherit;line-height:1.45}
 button{background:#7c9cff;color:#10151d;border:0;border-radius:8px;padding:11px 18px;font-weight:700;cursor:pointer;margin-right:8px}
 button:disabled{opacity:.5}pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#b9c8dc}
 video{width:100%;max-height:480px;background:#000}.muted{color:#9aabc0}
@@ -48,8 +48,8 @@ video{width:100%;max-height:480px;background:#000}.muted{color:#9aabc0}
 <p class="muted">Separate diagnostic. Loads the ComfyUI-format fused-QKV LoRA block-by-block; no full 1.96 GiB state-dict is retained. Uses the existing standalone FL2V encoder, transformer, video/audio decoders and RAM trimming.</p>
 <div class="panel"><h2>Generation</h2>
 <form id="run">
-<label>First frame <input type="file" name="image" accept="image/png,image/jpeg,image/webp" required></label><br>
-<label>Prompt <input name="prompt" size="64" value="A cinematic scene with natural movement" required></label><br>
+<label>First frame (optional for T2V) <input type="file" name="image" accept="image/png,image/jpeg,image/webp"></label><br>
+<label for="prompt">Prompt</label><textarea id="prompt" name="prompt" rows="4" required>A cinematic scene with natural movement</textarea><br>
 <label>Turbo LoRA file <input name="lora_path" size="86" value="C:\\Users\\User\\PycharmProjects\\pythonProject\\models\\loras\\minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors" required></label><br>
 <label>Strength <input name="strength" type="number" value="1.0" min="0" max="2" step="0.05"></label>
 <label>Steps <input name="steps" type="number" value="4" min="1"></label>
@@ -102,7 +102,7 @@ def _set_state(**values):
         _state.update(values)
 
 
-def _run_job(args: dict, image_path: Path):
+def _run_job(args: dict, image_path: Path | None):
     global _active_pipeline
     started = time.perf_counter()
     pipeline = None
@@ -178,7 +178,8 @@ def _run_job(args: dict, image_path: Path):
                 pass
         with _lock:
             _active_pipeline = None
-        image_path.unlink(missing_ok=True)
+        if image_path is not None:
+            image_path.unlink(missing_ok=True)
         gc.collect()
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
@@ -196,8 +197,7 @@ def run():
     image_path = None
     try:
         image = request.files.get("image")
-        if image is None or not image.filename:
-            raise ValueError("Select a first-frame image.")
+        has_image = image is not None and bool(image.filename)
         prompt = request.form.get("prompt", "").strip()
         if not prompt:
             raise ValueError("Enter a prompt.")
@@ -207,17 +207,18 @@ def run():
             lora_path = (ROOT / lora_path).resolve()
         if not lora_path.is_file():
             raise FileNotFoundError(f"LoRA file not found: {lora_path}")
-        with Image.open(image.stream) as check:
-            if check.format not in {"PNG", "JPEG", "WEBP"}:
-                raise ValueError("Use PNG, JPEG, or WEBP for the first frame.")
-            check.verify()
-        image.stream.seek(0)
-        suffix = Path(image.filename).suffix.lower()
-        if suffix not in {".png", ".jpg", ".jpeg", ".webp"}:
-            suffix = ".png"
-        with tempfile.NamedTemporaryFile(prefix="h3_turbo_first_", suffix=suffix, delete=False) as tmp:
-            tmp.write(image.stream.read())
-            image_path = Path(tmp.name)
+        if has_image:
+            with Image.open(image.stream) as check:
+                if check.format not in {"PNG", "JPEG", "WEBP"}:
+                    raise ValueError("Use PNG, JPEG, or WEBP for the first frame.")
+                check.verify()
+            image.stream.seek(0)
+            suffix = Path(image.filename).suffix.lower()
+            if suffix not in {".png", ".jpg", ".jpeg", ".webp"}:
+                suffix = ".png"
+            with tempfile.NamedTemporaryFile(prefix="h3_turbo_first_", suffix=suffix, delete=False) as tmp:
+                tmp.write(image.stream.read())
+                image_path = Path(tmp.name)
 
         args = {
             "prompt": prompt,
