@@ -75,7 +75,7 @@ CUDA_MIN_ROW_TILE = 128
 # Set to 1 only when diagnosing a suspect/corrupt checkpoint. The normal
 # inference path validates block outputs instead of synchronizing once per
 # decoded Q2_K/Q3_K weight tile.
-VALIDATE_CUDA_WEIGHT_TILES = os.environ.get("H3_VALIDATE_CUDA_WEIGHT_TILES", "0") == "1"
+VALIDATE_CUDA_WEIGHT_TILES = False
 
 # Four threads was the fastest measured setting on the
 # user's 8-logical-processor CPU.
