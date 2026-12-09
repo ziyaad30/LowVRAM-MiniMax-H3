@@ -17,7 +17,6 @@ from PIL import Image
 from .h3_native.vae import load_h3_video_vae
 
 
-REFERENCE_LONG_EDGE_CAP = 1024
 REFERENCE_MULTIPLE = 32
 REFERENCE_ENCODE_SEED = 42
 REFERENCE_PATCH = (1, 2, 2)
@@ -27,7 +26,7 @@ def resolve_reference_image_size(
     width: int,
     height: int,
     *,
-    long_edge_cap: int = REFERENCE_LONG_EDGE_CAP,
+    long_edge_cap: int,
 ) -> tuple[int, int]:
     """Resize within a long-edge budget while preserving each reference's ratio.
 
@@ -64,7 +63,12 @@ def resolve_reference_image_size(
     return best_size
 
 
-def prepare_reference_image(image: Image.Image) -> tuple[Image.Image, dict[str, Any]]:
+def prepare_reference_image(
+    image: Image.Image,
+    *,
+    output_width: int = 512,
+    output_height: int = 512,
+) -> tuple[Image.Image, dict[str, Any]]:
     """Use Magic Kernel Sharp on an independent REF2VA reference canvas.
 
     Unlike FL2VA target-frame preprocessing, REF2VA references must not be
@@ -76,7 +80,13 @@ def prepare_reference_image(image: Image.Image) -> tuple[Image.Image, dict[str, 
 
     source = image.convert("RGB")
     source_width, source_height = source.size
-    width, height = resolve_reference_image_size(source_width, source_height)
+    output_width, output_height = int(output_width), int(output_height)
+    if output_width < REFERENCE_MULTIPLE or output_height < REFERENCE_MULTIPLE:
+        raise ValueError("Output video dimensions must each be at least 32 pixels.")
+    long_edge_cap = max(output_width, output_height)
+    width, height = resolve_reference_image_size(
+        source_width, source_height, long_edge_cap=long_edge_cap
+    )
     if source.size != (width, height):
         source = scalerack.magic_kernel_sharp(
             source, width=width, height=height, version=2021
@@ -86,8 +96,10 @@ def prepare_reference_image(image: Image.Image) -> tuple[Image.Image, dict[str, 
         "source_height": source_height,
         "width": width,
         "height": height,
-        "resize_policy": "magic_kernel_sharp_v2021_max_long_edge_1024_ratio_preserving_32_aligned_no_crop",
-        "max_long_edge": REFERENCE_LONG_EDGE_CAP,
+        "resize_policy": "magic_kernel_sharp_v2021_output_long_edge_ratio_preserving_32_aligned_no_crop",
+        "max_long_edge": long_edge_cap,
+        "output_width": output_width,
+        "output_height": output_height,
         "source_aspect_ratio": source_width / source_height,
         "prepared_aspect_ratio": width / height,
         "resize_kernel": "scalerack_magic_kernel_sharp",
@@ -331,9 +343,17 @@ class Ref2VAImageEncoder:
         return latent, info
 
     @torch.inference_mode()
-    def encode(self, image: Image.Image) -> tuple[torch.Tensor, dict[str, Any]]:
+    def encode(
+        self,
+        image: Image.Image,
+        *,
+        output_width: int = 512,
+        output_height: int = 512,
+    ) -> tuple[torch.Tensor, dict[str, Any]]:
         """Compatibility wrapper: prepare once, then encode the same pixels."""
-        prepared, info = prepare_reference_image(image)
+        prepared, info = prepare_reference_image(
+            image, output_width=output_width, output_height=output_height
+        )
         latent, encoded_info = self.encode_prepared(prepared)
         info.update(encoded_info)
         return latent, info
