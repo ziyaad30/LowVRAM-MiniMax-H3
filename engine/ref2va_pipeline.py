@@ -140,7 +140,7 @@ class Ref2VAPipeline:
             if self._cancel.is_set():
                 raise GenerationCancelled("Cancelled after reference-image encoding.")
             if stage_callback:
-                stage_callback("Encoding Qwen3-VL multimodal prompt on CPU")
+                stage_callback("Encoding Qwen3-VL multimodal prompt · CUDA offload 25 layers")
             text_states, text_token_tags, qwen_report = encode_ref2va_conditioning(
                 prompt, prepared_images
             )
