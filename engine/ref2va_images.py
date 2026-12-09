@@ -36,8 +36,8 @@ def resolve_reference_image_size(
     The image is never upscaled and is never cropped or padded.
     """
     width, height = int(width), int(height)
-    if width < 1 or height < 1:
-        raise ValueError("Reference image dimensions must be positive.")
+    if width < REFERENCE_MULTIPLE or height < REFERENCE_MULTIPLE:
+        raise ValueError("Reference image width and height must each be at least 32 pixels.")
     if width > 4 * height or height > 4 * width:
         raise ValueError("Reference image aspect ratio must be between 1:4 and 4:1.")
     if long_edge_cap < REFERENCE_MULTIPLE:
