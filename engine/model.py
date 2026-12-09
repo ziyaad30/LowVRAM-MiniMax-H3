@@ -107,6 +107,7 @@ class StandaloneH3Model:
         trim_interval_blocks: int = 10,
         keep_hidden_on_cuda: bool = False,
         use_triton_attention: bool = False,
+        mlp_chunk_rows: int | None = None,
         lora=None,
         progress_callback: Callable[[int, int], None] | None = None,
     ) -> dict:
@@ -118,6 +119,10 @@ class StandaloneH3Model:
             raise ValueError("FPS must be a positive finite number.")
         if steps < 1:
             raise ValueError("At least one denoising evaluation is required.")
+        if mlp_chunk_rows is not None:
+            if isinstance(mlp_chunk_rows, bool) or int(mlp_chunk_rows) != mlp_chunk_rows or int(mlp_chunk_rows) <= 0:
+                raise ValueError("MLP chunk rows must be a positive integer.")
+            mlp_chunk_rows = int(mlp_chunk_rows)
         if video_shift <= 0 or audio_shift <= 0:
             raise ValueError("Video and audio shifts must both be positive.")
         if not 1 <= int(trim_interval_blocks) <= NUM_BLOCKS:
@@ -173,6 +178,7 @@ class StandaloneH3Model:
                 trim_interval_blocks=int(trim_interval_blocks),
                 keep_hidden_on_cuda=bool(keep_hidden_on_cuda),
                 use_triton_attention=bool(use_triton_attention),
+                mlp_chunk_rows=mlp_chunk_rows,
                 lora=lora,
                 print_block_progress=True,
                 print_memory_stats=False,

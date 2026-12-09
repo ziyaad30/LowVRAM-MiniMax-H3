@@ -515,6 +515,7 @@ class H3InferenceEngine:
         trim_interval_blocks: int = 10,
         keep_hidden_on_cuda: bool = False,
         use_triton_attention: bool = False,
+        mlp_chunk_rows: int | None = None,
         print_tensor_stats: bool = False,
         print_block_progress: bool = True,
         print_memory_stats: bool = False,
@@ -529,6 +530,11 @@ class H3InferenceEngine:
             )
         self.transformer_blocks = transformer_blocks
         self.use_triton_attention = bool(use_triton_attention)
+        if mlp_chunk_rows is not None:
+            if isinstance(mlp_chunk_rows, bool) or int(mlp_chunk_rows) != mlp_chunk_rows or int(mlp_chunk_rows) <= 0:
+                raise ValueError("mlp_chunk_rows must be a positive integer")
+            mlp_chunk_rows = int(mlp_chunk_rows)
+        self.mlp_chunk_rows = mlp_chunk_rows
         for block in self.transformer_blocks:
             block.use_triton_attention = self.use_triton_attention
         self.seed = int(seed)
@@ -870,6 +876,7 @@ class H3InferenceEngine:
                     adaln_indices,
                     self.position_ids,
                     self.inv_freq,
+                    mlp_chunk_rows=self.mlp_chunk_rows,
                 )
             finally:
                 block.lora = None

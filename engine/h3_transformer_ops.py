@@ -841,6 +841,7 @@ class H3TransformerBlock(torch.nn.Module):
             adaln_indices,
             position_ids,
             inv_freq,
+            mlp_chunk_rows: int | None = None,
     ):
         """
         hidden_states:
@@ -880,6 +881,14 @@ class H3TransformerBlock(torch.nn.Module):
             raise ValueError(
                 "AdaLN index count must equal token count"
             )
+        if mlp_chunk_rows is not None:
+            if (
+                isinstance(mlp_chunk_rows, bool)
+                or int(mlp_chunk_rows) != mlp_chunk_rows
+                or int(mlp_chunk_rows) <= 0
+            ):
+                raise ValueError("mlp_chunk_rows must be a positive integer")
+            mlp_chunk_rows = int(mlp_chunk_rows)
 
         original_device = hidden_states.device
 
@@ -1101,6 +1110,95 @@ class H3TransformerBlock(torch.nn.Module):
         )
         if self.print_internal_diagnostics:
             _print_tensor_summary(f"B{self.block_index + 1} norm2 after AdaLN", normalized)
+
+        # ----------------------------------------------------
+        # OPTIONAL EXACT MLP ACTIVATION CHUNKING
+        # ----------------------------------------------------
+        # Only the token-row batch size changes. Every token still runs
+        # through the same FC1 -> SwiGLU -> FC2 -> gated residual operations.
+        # This avoids materializing full-sequence FC1/SwiGLU/FC2 activations.
+        if mlp_chunk_rows is not None:
+            token_tags = (
+                torch.remainder(adaln_indices, 3)
+                if self.print_internal_diagnostics or self.print_residual_diagnostics
+                else None
+            )
+            output = torch.empty_like(x)
+
+            for first in range(0, token_count, mlp_chunk_rows):
+                last = min(first + mlp_chunk_rows, token_count)
+                normalized_part = normalized[first:last]
+
+                fc1_part = self.fc1(normalized_part).to(
+                    device=self.device,
+                    dtype=torch.float32,
+                )
+                if self.lora is not None:
+                    self.lora.add_linear("fc1", normalized_part, fc1_part)
+                if self.print_internal_diagnostics:
+                    _print_modality_tensor_summary(
+                        f"B{self.block_index + 1} FC1 chunk",
+                        fc1_part,
+                        token_tags[first:last],
+                    )
+
+                mlp_hidden_part = swiglu(fc1_part)
+                del fc1_part
+                if self.print_internal_diagnostics:
+                    _print_modality_tensor_summary(
+                        f"B{self.block_index + 1} SwiGLU chunk",
+                        mlp_hidden_part,
+                        token_tags[first:last],
+                    )
+
+                mlp_output_part = self.fc2(mlp_hidden_part).to(
+                    device=self.device,
+                    dtype=torch.float32,
+                )
+                if self.lora is not None:
+                    self.lora.add_linear("fc2", mlp_hidden_part, mlp_output_part)
+                del mlp_hidden_part
+
+                if self.print_internal_diagnostics:
+                    _print_modality_tensor_summary(
+                        f"B{self.block_index + 1} FC2 chunk",
+                        mlp_output_part,
+                        token_tags[first:last],
+                    )
+                if self.print_residual_diagnostics:
+                    _print_residual_modality_stats(
+                        f"{self.block_index + 1} mlp_branch",
+                        mlp_output_part,
+                        token_tags[first:last],
+                    )
+                    _print_residual_gate_stats(
+                        self.block_index + 1,
+                        modulation_table,
+                        adaln_indices[first:last],
+                        5,
+                        mlp_output_part,
+                        token_tags[first:last],
+                    )
+
+                output[first:last] = apply_adaln_gated_residual(
+                    x[first:last],
+                    mlp_output_part,
+                    modulation_table,
+                    adaln_indices[first:last],
+                    gate_group=5,
+                    token_tile=self.token_tile,
+                )
+                del mlp_output_part
+
+            del normalized, x, modulation_table, adaln_indices
+            if self.print_residual_diagnostics:
+                _print_residual_modality_stats(
+                    f"{self.block_index + 1} after_mlp_residual",
+                    output,
+                    token_tags,
+                )
+            check_finite("Transformer block output", output)
+            return output.to(original_device)
 
         # ----------------------------------------------------
         # MLP FC1

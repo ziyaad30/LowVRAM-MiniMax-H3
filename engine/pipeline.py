@@ -80,6 +80,7 @@ class H3Pipeline:
         trim_interval_blocks: int = 10,
         keep_hidden_on_cuda: bool = False,
         use_triton_attention: bool = False,
+        mlp_chunk_rows: int | None = None,
         lora_path: str | Path | None = None,
         lora_strength: float = 1.0,
         mystic_lora_path: str | Path | None = None,
@@ -224,6 +225,7 @@ class H3Pipeline:
                 trim_interval_blocks=trim_interval_blocks,
                 keep_hidden_on_cuda=keep_hidden_on_cuda,
                 use_triton_attention=use_triton_attention,
+                mlp_chunk_rows=mlp_chunk_rows,
                 lora=lora,
                 progress_callback=report_progress,
             )
