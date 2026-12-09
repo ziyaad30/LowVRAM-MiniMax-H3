@@ -243,8 +243,8 @@ class H3ImageConditionEncoder:
         pixels = torch.from_numpy(array).to(torch.float32).div_(255.0)
         del array
         # Keep the complete source clip in system RAM. Only the current native
-        # 17-frame temporal window is transferred to CUDA; no spatial tiling or
-        # spatial crop is performed.
+        # 17-frame temporal window is passed through the encoder at a time;
+        # no spatial tiling or spatial crop is performed.
         x = pixels.movedim(-1, 1).movedim(1, 0).unsqueeze(0)
         del pixels
         x = x.mul(2.0).sub_(1.0)
@@ -276,13 +276,12 @@ class H3ImageConditionEncoder:
                 clip = ((clip + 1.0) * 0.5 - self.model.pixel_mean.to(clip)) / self.model.pixel_std.to(clip)
 
                 # Full-resolution/full-grid encode: temporal chunks only.
-                # Move each posterior chunk back to CPU immediately so CUDA
-                # activations/workspace are released before the next window.
+                # Keep only the posterior chunk in CPU memory before processing
+                # the next temporal window.
                 moment = self.model._encode_moments(clip)
                 moments.append(moment.detach().to(device="cpu", dtype=torch.float32).contiguous())
                 del clip, moment
                 gc.collect()
-                torch.cuda.empty_cache()
 
             posterior = torch.cat(moments, dim=2)
             del moments
