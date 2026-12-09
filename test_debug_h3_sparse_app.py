@@ -66,7 +66,7 @@ def _run_job(args):
     pipeline=H3Pipeline(model_path=SETTINGS.model_path,qwen_path=SETTINGS.qwen_model_path,
       clip_projection_path=SETTINGS.clip_projection_path,video_vae_path=SETTINGS.video_vae_path,
       audio_vae_path=SETTINGS.audio_vae_path,output_dir=SETTINGS.output_dir,qwen_gpu_layers=SETTINGS.qwen_gpu_layers)
-    with lock: active_pipeline=pipeline;state.update(state="running",stage="Checking native SM75 sparse kernel",started=started)
+    with lock: active_pipeline=pipeline;state.update(state="running",stage="Preparing selected attention backend",started=started)
     def progress(done,total):
         with lock: state.update(stage="Transformer blocks",completed=int(done),total=int(total),elapsed_seconds=time.perf_counter()-started)
     def stage_cb(value):
@@ -100,7 +100,6 @@ def _run_job(args):
             "sampler_seconds":result.get("elapsed_seconds"),"wall_seconds":round(time.perf_counter()-started,2),
             "dimensions":f'{result.get("width")}x{result.get("height")}',"frames":result.get("frames"),"steps":result.get("steps"),
             "video_latent_shape":result.get("video_latent_shape"),"audio_latent_shape":result.get("audio_latent_shape"),
-            "cuda_memory":result.get("cuda_memory"),"host_memory":result.get("host_memory"),
             "stream_memory":result.get("stream_memory"),"memory":result.get("memory"),"lora":result.get("lora")},
             video_path=result["video_path"],audio_path=result["audio_path"],elapsed_seconds=time.perf_counter()-started)
     except Exception as exc:
@@ -169,7 +168,7 @@ def run():
         with lock:
             if state["state"] in {"queued","running","cancelling"}:raise RuntimeError("A test is already running.")
             state.update(state="queued",stage="Queued",completed=0,total=0,started=None,elapsed_seconds=0.0,result=None,error=None,video_path=None,audio_path=None)
-        threading.Thread(target=_run_job,args=(args,),daemon=True,name="h3-kitchen-sparse-test").start()
+        threading.Thread(target=_run_job,args=(args,),daemon=True,name="h3-attention-benchmark").start()
         return jsonify({"state":"queued"})
     except Exception as exc:return jsonify({"error":f"{type(exc).__name__}: {exc}"}),400
 
