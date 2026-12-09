@@ -6,6 +6,7 @@ from typing import Any
 
 import torch
 
+from management.settings import SETTINGS
 from .ref2va_qwen import run_ref2va_qwen_image_test
 from .text_encoder import load_projection
 
@@ -34,7 +35,7 @@ def encode_ref2va_conditioning(
         raise RuntimeError("Qwen modality tags do not match hidden-state rows.")
 
     matrix, mean_in, std_in, mean_out, std_out, sink_out = load_projection(
-        __import__("management.settings", fromlist=["SETTINGS"]).SETTINGS.clip_projection_path
+        SETTINGS.clip_projection_path
     )
     try:
         hidden = hidden.float().contiguous()
