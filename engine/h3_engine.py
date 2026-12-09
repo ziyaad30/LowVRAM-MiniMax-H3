@@ -885,9 +885,12 @@ class H3InferenceEngine:
                     mlp_chunk_rows=self.mlp_chunk_rows,
                     sparse_video_start=self.layout["video_start"] if self.sparse_video_budget is not None else None,
                     sparse_video_budget=(
-                        max(self.sparse_video_budget, 0.6833 + (self.sparse_video_budget - 0.6833) * min(
-                            1.0, (step_index - 1) / max(1, min(8, total_steps) - 1)
-                        )) if self.sparse_video_budget is not None else None
+                        (
+                            self.sparse_video_budget if total_steps <= 1 else
+                            max(self.sparse_video_budget, 0.6833 + (self.sparse_video_budget - 0.6833) * min(
+                                1.0, (step_index - 1) / max(1, min(8, total_steps) - 1)
+                            ))
+                        ) if self.sparse_video_budget is not None else None
                     ),
                 )
             finally:
