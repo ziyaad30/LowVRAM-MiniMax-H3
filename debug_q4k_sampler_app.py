@@ -103,6 +103,10 @@ video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:1
   <div class="control"><label for="turboStrength">TURBO STRENGTH</label><input id="turboStrength" type="number" min="0" step="0.05" value="1"></div>
  </div>
  <p class="sub" style="margin:8px 0 0">Leave the path empty to run without Turbo.</p>
+ <div class="controls">
+  <div class="control full"><label for="mysticPath">MYSTIC-V5 LoRA PATH · OPTIONAL</label><input id="mysticPath" type="text" placeholder="Full path to the Mystic-V5 .safetensors file"></div>
+  <div class="control"><label for="mysticStrength">MYSTIC-V5 STRENGTH</label><input id="mysticStrength" type="number" min="0" step="0.05" value="0.9"></div>
+ </div>
  <div class="controls" id="imageControls"><div class="control full"><label for="imageInput">FIRST FRAME IMAGE · I2V</label><input id="imageInput" type="file" accept="image/png,image/jpeg,image/webp"></div><div class="control full"><div class="image-thumb" id="imageThumb" hidden><img id="imagePreview" alt="Selected first frame preview"><button class="remove-image" id="removeImage" type="button" aria-label="Remove selected image" title="Remove image">×</button></div></div></div>
  <p class="sub" style="margin:15px 0 7px">PROMPT</p>
  <textarea id="prompt">A cinematic close-up of a musician playing piano in a warmly lit room, natural performance and synchronized sound.</textarea>
@@ -128,7 +132,7 @@ const $=id=>document.getElementById(id);
 let poll=null;
 let rememberedImageData=null;
 const storageKey="lowvram_minimax_h3_q4k_sampler_v1";
-const inputIds=["width","height","frames","steps","seed","turboPath","turboStrength","prompt"];
+const inputIds=["width","height","frames","steps","seed","turboPath","turboStrength","mysticPath","mysticStrength","prompt"];
 function persistInputs(){const values={};for(const id of inputIds)values[id]=$(id).value;values.imageData=rememberedImageData;try{localStorage.setItem(storageKey,JSON.stringify(values));}catch(e){$("stage").textContent="Settings saved; selected image is too large for browser storage.";}}
 function restoreInputs(){try{const v=JSON.parse(localStorage.getItem(storageKey)||"{}");for(const id of inputIds)if(v[id]!==undefined)$(id).value=v[id];rememberedImageData=v.imageData||null;if(rememberedImageData){$("imagePreview").src=rememberedImageData;$("imageThumb").hidden=false;}}catch(e){localStorage.removeItem(storageKey);}}
 const clock=s=>{s=Math.max(0,Math.floor(Number(s)||0));return [Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(v=>String(v).padStart(2,'0')).join(':')};
@@ -162,7 +166,7 @@ $('imageInput').addEventListener('change',async()=>{const file=$('imageInput').f
 restoreInputs();$('frames').addEventListener('input',updateDuration);$('width').addEventListener('input',updateResolution);$('height').addEventListener('input',updateResolution);$('seed').addEventListener('input',updateSeed);updateDuration();updateResolution();updateSeed();
 $('run').onclick=async()=>{
  const imageData=rememberedImageData,mode=imageData?'I2V':'T2V';
- const width=Number($('width').value),height=Number($('height').value),frames=Number($('frames').value),steps=Number($('steps').value),seed=Number($('seed').value),turboStrength=Number($('turboStrength').value),turboPath=$('turboPath').value.trim();
+ const width=Number($('width').value),height=Number($('height').value),frames=Number($('frames').value),steps=Number($('steps').value),seed=Number($('seed').value),turboStrength=Number($('turboStrength').value),turboPath=$('turboPath').value.trim(),mysticStrength=Number($('mysticStrength').value),mysticPath=$('mysticPath').value.trim();
  if(mode==='I2V'&&!imageData){$('report').textContent='Choose a first-frame image for I2V.';return;}
  persistInputs();
  if(!Number.isInteger(width)||width<32||width%32!==0||!Number.isInteger(height)||height<32||height%32!==0){$('report').textContent='Width and height must be whole numbers and multiples of 32 (minimum 32).';return;}
@@ -170,9 +174,10 @@ $('run').onclick=async()=>{
  if(!Number.isInteger(frames)||frames<5||(frames-5)%17!==0){$('report').textContent='Frames must be 5 + 17*n (5, 22, 39, 56, …).';return;}
  if(!Number.isInteger(steps)||steps<1){$('report').textContent='Enter a whole step count greater than 0.';return;}
  if(!Number.isFinite(turboStrength)||turboStrength<0){$('report').textContent='Turbo strength must be a non-negative number.';return;}
+ if(!Number.isFinite(mysticStrength)||mysticStrength<0){$('report').textContent='Mystic-V5 strength must be a non-negative number.';return;}
  $('report').textContent='Starting Q4_K test…';$('video').hidden=true;$('video').removeAttribute('src');$('video').load();
  try{
-  const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode,image_data_url:mode==='I2V'?imageData:null,prompt:$('prompt').value,width,height,frames,steps,seed,turbo_lora_path:turboPath,turbo_lora_strength:turboStrength})});
+  const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode,image_data_url:mode==='I2V'?imageData:null,prompt:$('prompt').value,width,height,frames,steps,seed,turbo_lora_path:turboPath,turbo_lora_strength:turboStrength,mystic_lora_path:mysticPath,mystic_lora_strength:mysticStrength})});
   const d=await r.json();if(!r.ok)throw Error(d.error||'Could not start test');
   await refresh();if(!poll)poll=setInterval(refresh,1000);
  }catch(e){$('report').textContent='FAILED\n'+e.message;}
@@ -183,7 +188,7 @@ $('copyResult').onclick=async()=>{const value=$('report').textContent;try{await 
 </script></body></html>"""
 
 
-def _run_test(prompt: str, width: int, height: int, frames: int, steps: int, seed: int, turbo_lora_path: str, turbo_lora_strength: float, mode: str, image_path: str | None) -> None:
+def _run_test(prompt: str, width: int, height: int, frames: int, steps: int, seed: int, turbo_lora_path: str, turbo_lora_strength: float, mystic_lora_path: str, mystic_lora_strength: float, mode: str, image_path: str | None) -> None:
     global _active_pipeline
     started = time.perf_counter()
     pipeline = None
@@ -247,6 +252,8 @@ def _run_test(prompt: str, width: int, height: int, frames: int, steps: int, see
             sampler=TEST_SAMPLER,
             lora_path=turbo_lora_path or None,
             lora_strength=turbo_lora_strength,
+            mystic_lora_path=mystic_lora_path or None,
+            mystic_lora_strength=mystic_lora_strength,
             sparse_video_budget=0.30,
             use_triton_attention=False,
             trim_working_set=True,
@@ -256,6 +263,10 @@ def _run_test(prompt: str, width: int, height: int, frames: int, steps: int, see
             stage_callback=on_stage,
         )
         wall_seconds = time.perf_counter() - started
+        lora_summary = result.get("lora")
+        adapter_summaries = lora_summary.get("adapters", {}) if isinstance(lora_summary, dict) else {}
+        turbo_summary = adapter_summaries.get("turbo") if adapter_summaries else (lora_summary if turbo_lora_path else None)
+        mystic_summary = adapter_summaries.get("mystic_v5") if adapter_summaries else (lora_summary if mystic_lora_path else None)
         report = {
             "status": "PASS",
             "model": str(Q4_MODEL_PATH),
@@ -274,7 +285,8 @@ def _run_test(prompt: str, width: int, height: int, frames: int, steps: int, see
                 "seed": actual_seed,
             },
             "attention": "Kitchen INT8 sparse 64Q x 32KV · 30%",
-            "turbo_lora": result.get("lora"),
+            "turbo_lora": turbo_summary,
+            "mystic_v5_lora": mystic_summary,
             "sampler_seconds": result.get("elapsed_seconds"),
             "wall_seconds": round(wall_seconds, 2),
             "stream_memory": result.get("stream_memory"),
@@ -373,6 +385,15 @@ def run_test():
         return jsonify({"error": "Turbo LoRA strength must be finite and nonnegative."}), 400
     if turbo_lora_path and not Path(turbo_lora_path).expanduser().is_file():
         return jsonify({"error": f"FL2VA Turbo LoRA not found: {turbo_lora_path}"}), 400
+    mystic_lora_path = str(data.get("mystic_lora_path", "")).strip()
+    try:
+        mystic_lora_strength = float(data.get("mystic_lora_strength", 0.9))
+    except (TypeError, ValueError, OverflowError):
+        return jsonify({"error": "Mystic-V5 LoRA strength must be numeric."}), 400
+    if not math.isfinite(mystic_lora_strength) or mystic_lora_strength < 0:
+        return jsonify({"error": "Mystic-V5 LoRA strength must be finite and nonnegative."}), 400
+    if mystic_lora_path and not Path(mystic_lora_path).expanduser().is_file():
+        return jsonify({"error": f"Mystic-V5 LoRA not found: {mystic_lora_path}"}), 400
     if mode == "I2V":
         try:
             header, encoded = image_data_url.split(",", 1)
@@ -401,7 +422,7 @@ def run_test():
     try:
         threading.Thread(
         target=_run_test,
-        args=(prompt, width, height, frames, steps, seed, turbo_lora_path, turbo_lora_strength, mode, image_path),
+        args=(prompt, width, height, frames, steps, seed, turbo_lora_path, turbo_lora_strength, mystic_lora_path, mystic_lora_strength, mode, image_path),
         daemon=True,
         name="h3-q4k-sampler-test",
         ).start()
