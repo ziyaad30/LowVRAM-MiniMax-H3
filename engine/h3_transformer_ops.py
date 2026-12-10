@@ -687,6 +687,8 @@ class H3TransformerBlock(torch.nn.Module):
         self.print_residual_diagnostics = False
         self.print_internal_diagnostics = False
         self.use_triton_attention = False
+        self.profile_timing = False
+        self.profile_totals = {"attention": 0.0, "mlp": 0.0}
 
         # TiledGGUFLinear expects a string for its device argument.
         self.device = torch.device(device)
