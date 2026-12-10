@@ -83,6 +83,7 @@ class H3Pipeline:
         mlp_chunk_rows: int | None = None,
         sparse_video_budget: float | None = None,
         sparse_video_budget_fixed: bool = False,
+        profile_transformer: bool = False,
         lora_path: str | Path | None = None,
         lora_strength: float = 1.0,
         mystic_lora_path: str | Path | None = None,
