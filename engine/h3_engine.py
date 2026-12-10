@@ -37,7 +37,13 @@ PATCH_SIZE = (1, 2, 2)
 
 # Memory-bounded performance defaults for the GTX 1650 4 GB.
 # Fixed performance settings for the GTX 1650 4 GB.
-CUDA_ROW_TILE = 256
+# Opt-in full-generation row-tile experiment. Keep the proven default unchanged.
+try:
+    CUDA_ROW_TILE = int(__import__("os").environ.get("H3_CUDA_ROW_TILE", "256"))
+except (TypeError, ValueError):
+    raise RuntimeError("H3_CUDA_ROW_TILE must be one of: 128, 256, 512, 1024.")
+if CUDA_ROW_TILE not in (128, 256, 512, 1024):
+    raise RuntimeError("H3_CUDA_ROW_TILE must be one of: 128, 256, 512, 1024.")
 CPU_ROW_TILE = 128
 TOKEN_TILE = 2
 QUERY_CHUNK = 64
