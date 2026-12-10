@@ -151,7 +151,7 @@ function render(s){
 }
 async function refresh(){
  try{const r=await fetch('/api/state',{cache:'no-store'});const s=await r.json();render(s);
-  if(!['queued','running','cancelling'].includes(s.state)&&poll){clearInterval(poll);poll=null;}
+  if(!s.worker_active&&!['queued','running','cancelling'].includes(s.state)&&poll){clearInterval(poll);poll=null;}
  }catch(e){$('stage').textContent='Status connection lost: '+e.message;}
 }
 function updateDuration(){const f=Math.max(0,Number($('frames').value)||0);$('duration').textContent=f+' frames · '+(f/24).toFixed(2)+' seconds at 24 FPS';}
