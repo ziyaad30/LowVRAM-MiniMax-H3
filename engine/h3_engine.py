@@ -1044,7 +1044,7 @@ class H3InferenceEngine:
                 for stage in ("read", "decode", "matmul")
             }
             print(
-                "[H3 PROFILE TILE] " + " | ".join(
+                "[H3 PROFILE DETAIL] TILE_STAGES " + " | ".join(
                     f"{name}={tile_stage_totals[name]:.2f}s"
                     for name in (
                         "qkv_proj_read", "qkv_proj_decode", "qkv_proj_matmul",
