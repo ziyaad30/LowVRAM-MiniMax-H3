@@ -92,6 +92,20 @@ Hypothesis: larger Q4_K projection row tiles (512 and 1024 versus the current CU
 - Compare the same prompt, seed, dimensions, frame count, steps, LoRAs, and sparse budget. Record wall time, per-step transformer time, peak VRAM, peak system RAM, and whether output completes.
 - Test one tile size at a time; do not combine it with attention/MLP kernel changes.
 
+### Projection tile-stage benchmark — CODE PUSHED, READY FOR USER TEST
+
+- Commits: `f2a0d15` (tile-stage instrumentation in streamed GGUF linear), `16a00d3` (per-projection aggregation), `503b753` and `67545dd` (emit timing line from the sampler).
+- This is the next test to run in `test_app.py`; it is not another repeat of the broad projection benchmark.
+- With `profile_transformer=True`, each Q4_K CUDA projection now records:
+  - `read`: host time spent obtaining each raw memory-mapped GGUF row tile.
+  - `decode`: CUDA-event time spent decoding the quantized tile to FP32.
+  - `matmul`: CUDA-event time spent multiplying activations by the decoded tile.
+- CUDA events are collected per tile and synchronized once at the end of each projection call, rather than synchronizing every tile. Profiling overhead is still possible and should be noted.
+- The sampler emits an additional `[H3 PROFILE DETAIL] TILE_STAGES` line for QKV, output projection, FC1, and FC2. Existing `test_app.py` profile-detail capture should display it.
+- These stage values are component timings; do not sum them with the existing broad projection timers as if they were independent.
+- **Not yet runtime-tested.** Verify the first run completes, all 4 steps emit tile-stage lines, values are finite/non-negative, and output quality remains normal. Compare total runtime against the prior baseline because instrumentation adds overhead.
+- Keep the same 480×480, 39-frame, 4-step setup, same prompt/seed, same sparse budget and exact same LoRA paths/strengths as the last run. Do not change row tiles, sparse budget, or kernels during this diagnostic run.
+
 ### Further projection breakdown — NOT TESTED
 
 - Need separate timings for QKV, attention output, FC1, and FC2 projections, and ideally decode versus matmul time.
