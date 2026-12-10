@@ -1108,7 +1108,7 @@ if _triton is not None:
             dm_bits = _tl.load(P + row_base + 2, rn < ROWS, other=0).to(_tl.uint16)
             d = _tl.cast(d_bits, _tl.float16, bitcast=True).to(_tl.float32)
             dmin = _tl.cast(dm_bits, _tl.float16, bitcast=True).to(_tl.float32)
-            weight = d[:, None] * scale.to(_tl.float32) * qv - dmin[:, None] * minimum.to(_tl.float32) * _tl.ones((1, BK), _tl.float32)
+            weight = d[:, None] * scale.to(_tl.float32) * qv - dmin[:, None] * minimum.to(_tl.float32) * _tl.full((1, BK), 1.0, _tl.float32)
 
             x = _tl.load(X + rm[:, None] * INPUT_WIDTH + k[None, :],
                          (rm[:, None] < TOKENS) & (k[None, :] < INPUT_WIDTH), other=0)
