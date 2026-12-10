@@ -141,7 +141,7 @@ test_app.PAGE = test_app.PAGE.replace(
 )
 test_app.PAGE = test_app.PAGE.replace(
     "$('state').textContent=(s.state||'idle').toUpperCase();$('elapsed').textContent=clock(s.elapsed_seconds);",
-    "$('state').textContent=(s.state||'idle').toUpperCase();$('elapsed').textContent=clock(s.elapsed_seconds);\\n const doneNow=Number(s.completed)||0,totalNow=Number(s.total)||0,elapsedNow=Number(s.elapsed_seconds)||0;\\n const remaining=(doneNow>0&&totalNow>doneNow)?elapsedNow*(totalNow-doneNow)/doneNow:null;\\n $('eta').textContent=s.state==='completed'?'Complete':(s.state==='error'||s.state==='cancelled'?'—':(remaining!==null&&Number.isFinite(remaining)?clock(remaining):'Calculating…'));",
+    "$('state').textContent=(s.state||'idle').toUpperCase();$('elapsed').textContent=clock(s.elapsed_seconds);\n const doneNow=Number(s.completed)||0,totalNow=Number(s.total)||0,elapsedNow=Number(s.elapsed_seconds)||0;\n const remaining=(doneNow>0&&totalNow>doneNow)?elapsedNow*(totalNow-doneNow)/doneNow:null;\n $('eta').textContent=s.state==='completed'?'Complete':(s.state==='error'||s.state==='cancelled'?'—':(remaining!==null&&Number.isFinite(remaining)?clock(remaining):'Calculating…'));",
 )
 
 test_app.PORT = 7876
@@ -288,7 +288,7 @@ test_app.app.view_functions["api_run"] = _experimental_api_run
 
 if __name__ == "__main__":
     print(
-        "[EXP VDN] Experimental app: http://127.0.0.1:7876 | "
+        "[PROTO BETA] MiniMax H3 Studio: http://127.0.0.1:7876 | "
         f"window_radius={WINDOW_RADIUS} | default_steps={EXPERIMENT_STEPS} | canvas={DEFAULT_WIDTH}x{DEFAULT_HEIGHT}x{DEFAULT_FRAMES}",
         flush=True,
     )
