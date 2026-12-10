@@ -1025,7 +1025,7 @@ def _decode_q4k_torch(raw, row_count, input_width, device):
                 minimum = (scales[:, index + 4] >> 4) | ((scales[:, index] >> 6) << 4)
             q = quants[:, group * 32:(group + 1) * 32]
             qv = (q & 15) if half == 0 else (q >> 4)
-            parts.append((d * scale.float()) * qv.float() - (dmin * minimum.float()))
+            parts.append((d * scale[:, None].float()) * qv.float() - (dmin * minimum[:, None].float()))
     return torch.cat(parts, dim=1).reshape(row_count, input_width)
 
 
