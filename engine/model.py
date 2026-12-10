@@ -110,6 +110,7 @@ class StandaloneH3Model:
         mlp_chunk_rows: int | None = None,
         sparse_video_budget: float | None = None,
         sparse_video_budget_fixed: bool = False,
+        profile_transformer: bool = False,
         lora=None,
         progress_callback: Callable[[int, int], None] | None = None,
     ) -> dict:
