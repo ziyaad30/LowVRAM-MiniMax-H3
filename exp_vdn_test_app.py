@@ -89,7 +89,7 @@ test_app.PAGE = test_app.PAGE.replace(
     "T2V / I2V · configurable canvas, frames and steps",
 ).replace(
     '<label for="seed">SEED (-1 = RANDOM)</label>',
-    '<div class="section-head">FIRST FRAME · I2V <span style="font-weight:500;letter-spacing:0;color:#8799af">Optional · PNG / JPG / WEBP</span></div><input id="i2vImage" type="file" accept="image/png,image/jpeg,image/webp" hidden><div id="imageDrop" class="image-drop"><div id="imageEmpty"><div class="upload-mark">＋</div><b>Choose a first-frame image</b><small>Click to browse · restored after refresh</small></div><div id="imagePreviewWrap" hidden><img id="imagePreview" alt="I2V first frame"><button type="button" id="removeImage" class="icon-button" title="Remove image" aria-label="Remove image">×</button></div></div>\n  <div class="section-head">GENERATION SETTINGS</div><div class="row three"><div><label for="width">WIDTH</label><input id="width" type="number" min="256" max="1024" step="32" value="480"></div><div><label for="height">HEIGHT</label><input id="height" type="number" min="256" max="1024" step="32" value="480"></div><div><label for="frames">FRAMES</label><input id="frames" type="number" min="1" max="257" value="39"></div></div><div class="row"><div><label for="steps">DENOISING STEPS</label><input id="steps" type="number" min="1" max="100" value="4"></div></div>\n  <label for="seed">SEED (-1 = RANDOM)</label>',
+    '<div class="section-head">FIRST FRAME · I2V <span style="font-weight:500;letter-spacing:0;color:#8799af">Optional · PNG / JPG / WEBP</span></div><input id="i2vImage" type="file" accept="image/png,image/jpeg,image/webp" hidden><div id="imageDrop" class="image-drop"><div id="imageEmpty"><div class="upload-mark">＋</div><b>Choose a first-frame image</b><small>Click to browse · restored after refresh</small></div><div id="imagePreviewWrap" hidden><img id="imagePreview" alt="I2V first frame"><button type="button" id="removeImage" class="icon-button" title="Remove image" aria-label="Remove image">×</button></div></div>\n  <div class="section-head">GENERATION SETTINGS</div><div class="row three"><div><label for="width">WIDTH</label><input id="width" type="number" min="256" max="1024" step="32" value="480"></div><div><label for="height">HEIGHT</label><input id="height" type="number" min="256" max="1024" step="32" value="480"></div><div><label for="frames">FRAMES</label><input id="frames" type="number" min="1" max="257" value="39"></div></div><div class="row"><div><label for="steps">DENOISING STEPS</label><input id="steps" type="number" min="1" value="4"></div></div>\n  <label for="seed">SEED (-1 = RANDOM)</label>',
 ).replace(
     "Euler · 4 steps",
     f"Euler · {EXPERIMENT_STEPS} steps",
@@ -192,8 +192,8 @@ def _experimental_api_run():
             raise ValueError("Width and height must be 256–1024 and multiples of 32.")
         if not 1 <= frames <= 257:
             raise ValueError("Frames must be between 1 and 257.")
-        if not 1 <= steps <= 100:
-            raise ValueError("Steps must be between 1 and 100.")
+        if steps < 1:
+            raise ValueError("Steps must be at least 1.")
         _tokens_per_frame(width, height)
         seed_raw = data.get("seed", "42")
         seed = int(seed_raw)
