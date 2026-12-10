@@ -81,7 +81,7 @@ video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:1
 <body><main>
 <h1>MiniMax H3 · Q4_K FL2VA</h1>
 <div class="sub">T2V + I2V · streamed Q4_K weights · Kitchen INT8 sparse attention</div>
-<section class="panel">
+<section class="panel settings-panel">
  <div class="grid">
   <div class="metric"><span>MODEL</span><b>Q4_K</b></div>
   <div class="metric"><span>RESOLUTION</span><b id="resolution">480 × 480</b></div>
@@ -115,13 +115,13 @@ video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:1
   <button class="cancel" id="cancel" disabled>CANCEL</button>
  </div>
 </section>
-<section class="panel">
+<section class="panel progress-panel">
  <div class="meta"><b id="state">IDLE</b><span>Elapsed <b id="elapsed">00:00:00</b></span></div>
  <div class="track"><div class="fill" id="fill"></div></div>
  <div class="meta"><span id="blocks">0 / 50 transformer blocks</span><span id="percent">0%</span></div>
  <div id="stage">Ready to run.</div>
 </section>
-<section class="panel">
+<section class="panel results-panel">
  <div class="result-head"><b>TEST RESULT</b><button type="button" id="copyResult">COPY JSON</button></div>
  <pre id="report">No test run yet.</pre>
  <video id="video" controls playsinline hidden></video>
