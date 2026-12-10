@@ -30,9 +30,9 @@ test_app.STEPS = EXPERIMENT_STEPS
 
 # H3 video patch tokens: 4x4 patches over the VAE latent grid (32px per input pixel-grid step).
 # The test app's fixed canvas is read from its own constants, not duplicated.
-if test_app.WIDTH % 16 or test_app.HEIGHT % 16:
+if test_app.WIDTH % 32 or test_app.HEIGHT % 32:
     raise RuntimeError("Experimental frame routing requires dimensions divisible by 16.")
-TOKENS_PER_FRAME = (DEFAULT_WIDTH // 16) * (DEFAULT_HEIGHT // 16)
+TOKENS_PER_FRAME = (DEFAULT_WIDTH // 32) * (DEFAULT_HEIGHT // 32)
 _worker_context = threading.local()
 
 
