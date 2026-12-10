@@ -921,6 +921,10 @@ class H3TransformerBlock(torch.nn.Module):
             dtype=torch.float32,
         )
 
+        if self.profile_timing:
+            torch.cuda.synchronize()
+            attention_clock = time.perf_counter()
+
         # ----------------------------------------------------
         # ATTENTION NORMALIZATION AND ADALN
         # ----------------------------------------------------
