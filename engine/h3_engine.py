@@ -894,9 +894,13 @@ class H3InferenceEngine:
                 # Load only this block's LoRA factors. Keeping all 50 adapters
                 # resident would defeat the memory-bounded streamed execution.
                 if self.lora is not None:
+                    lora_clock = time.perf_counter()
                     block.lora = self.lora.load_block(
                         "blocks", block.block_index, block.device
                     )
+                    if self.profile_transformer:
+                        torch.cuda.synchronize()
+                        self.profile_totals["lora_load"] += time.perf_counter() - lora_clock
                     block.lora.print_diagnostics = block.print_internal_diagnostics
 
                 # The active block computes on CUDA and returns hidden states
