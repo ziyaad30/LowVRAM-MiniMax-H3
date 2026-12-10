@@ -171,12 +171,10 @@ footer{text-align:center;color:#5e6879;font-size:9px;padding:23px 0 0;letter-spa
       <div class="lora-section">
         <div class="panel-head"><div><div class="kicker">MODEL ADAPTERS</div><h2>LoRA configuration</h2></div></div>
         <div class="lora-card">
-          <div class="lora-card-head"><span class="lora-card-title">REF2V TURBO</span><span class="lora-card-tag">ADAPTER 01</span></div>
           <label for="turbo_lora_path">TURBO LORA FILE</label><input id="turbo_lora_path" type="text" value="C:\Users\User\PycharmProjects\pythonProject\models\loras\minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors">
           <div class="lora-strength"><label for="turbo_lora_strength">TURBO STRENGTH</label><input id="turbo_lora_strength" type="number" value="1.0" min="0" max="4" step="0.05"></div>
         </div>
         <div class="lora-card" style="margin-top:10px">
-          <div class="lora-card-head"><span class="lora-card-title">MYSTIC V5 · REF2VA</span><span class="lora-card-tag">ADAPTER 02</span></div>
           <label for="mystic_lora_path">MYSTIC LORA FILE</label><input id="mystic_lora_path" type="text" value="C:\Users\User\PycharmProjects\pythonProject\models\loras\Mystic-V5-ref2va.safetensors">
           <div class="lora-strength"><label for="mystic_lora_strength">MYSTIC STRENGTH</label><input id="mystic_lora_strength" type="number" value="1.0" min="0" max="4" step="0.05"></div>
         </div>
