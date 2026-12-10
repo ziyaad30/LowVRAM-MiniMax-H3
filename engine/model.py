@@ -109,6 +109,7 @@ class StandaloneH3Model:
         use_triton_attention: bool = False,
         mlp_chunk_rows: int | None = None,
         sparse_video_budget: float | None = None,
+        sparse_video_budget_fixed: bool = False,
         lora=None,
         progress_callback: Callable[[int, int], None] | None = None,
     ) -> dict:
@@ -181,6 +182,7 @@ class StandaloneH3Model:
                 use_triton_attention=bool(use_triton_attention),
                 mlp_chunk_rows=mlp_chunk_rows,
                 sparse_video_budget=sparse_video_budget,
+                sparse_video_budget_fixed=sparse_video_budget_fixed,
                 lora=lora,
                 print_block_progress=True,
                 print_memory_stats=False,
