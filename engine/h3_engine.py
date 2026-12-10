@@ -855,6 +855,10 @@ class H3InferenceEngine:
         )
 
         start_time = time.perf_counter()
+        if self.profile_transformer:
+            self.profile_totals = {key: 0.0 for key in self.profile_totals}
+            for block in self.transformer_blocks:
+                block.profile_totals = {"attention": 0.0, "mlp": 0.0}
 
         for block_index in range(NUM_BLOCKS):
             modulation_table, adaln_indices = self.adaln.project_block(
