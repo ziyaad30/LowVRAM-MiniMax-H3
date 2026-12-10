@@ -9,6 +9,7 @@ attention function is replaced in this process before the UI starts.
 from __future__ import annotations
 
 import os
+import re
 import uuid
 import threading
 from pathlib import Path
@@ -93,7 +94,12 @@ test_app.PAGE = test_app.PAGE.replace(
 ).replace(
     "Euler · 4 steps",
     f"Euler · {EXPERIMENT_STEPS} steps",
-).replace(
+)
+
+# Remove the redundant checkpoint / generation / VAE summary cards above PROMPT.
+test_app.PAGE = re.sub(r'\s*<div class="metricgrid">.*?</div>\s*(?=<label for="prompt">)', "", test_app.PAGE, count=1, flags=re.S)
+
+test_app.PAGE = test_app.PAGE.replace(
     "const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:$('prompt').value,seed,budget,cudaRowTile,turboPath,turboStrength,mysticPath,mysticStrength})});",
     "const body=new FormData();for(const [k,v] of Object.entries({prompt:$('prompt').value,seed,budget,cudaRowTile,turboPath,turboStrength,mysticPath,mysticStrength,width:Number($('width').value),height:Number($('height').value),frames:Number($('frames').value),steps:Number($('steps').value)}))body.append(k,String(v));if(window.__h3ChosenImage){const ext=({ 'image/png':'.png','image/jpeg':'.jpg','image/webp':'.webp'})[window.__h3ChosenImage.type]||'.png';body.append('image',window.__h3ChosenImage,'first-frame'+ext);}const r=await fetch('/api/run',{method:'POST',body});"
 )
