@@ -36,14 +36,9 @@ FRAME_RESCALE = 5.0 / 3.0
 PATCH_SIZE = (1, 2, 2)
 
 # Memory-bounded performance defaults for the GTX 1650 4 GB.
-# Fixed performance settings for the GTX 1650 4 GB.
-# Opt-in full-generation row-tile experiment. Keep the proven default unchanged.
-try:
-    CUDA_ROW_TILE = int(__import__("os").environ.get("H3_CUDA_ROW_TILE", "256"))
-except (TypeError, ValueError):
-    raise RuntimeError("H3_CUDA_ROW_TILE must be one of: 128, 256, 512, 1024.")
-if CUDA_ROW_TILE not in (128, 256, 512, 1024):
-    raise RuntimeError("H3_CUDA_ROW_TILE must be one of: 128, 256, 512, 1024.")
+# The test app can override this per generation without environment variables.
+CUDA_ROW_TILE_OPTIONS = (128, 256, 512, 1024)
+DEFAULT_CUDA_ROW_TILE = 256
 CPU_ROW_TILE = 128
 TOKEN_TILE = 2
 QUERY_CHUNK = 64
@@ -535,6 +530,7 @@ class H3InferenceEngine:
         sparse_video_budget: float | None = None,
         sparse_video_budget_fixed: bool = False,
         profile_transformer: bool = False,
+        cuda_row_tile: int = DEFAULT_CUDA_ROW_TILE,
         print_tensor_stats: bool = False,
         print_block_progress: bool = True,
         print_memory_stats: bool = False,
@@ -548,6 +544,20 @@ class H3InferenceEngine:
                 f"H3 requires {NUM_BLOCKS} registered transformer block modules."
             )
         self.transformer_blocks = transformer_blocks
+        if isinstance(cuda_row_tile, bool) or int(cuda_row_tile) != cuda_row_tile or int(cuda_row_tile) not in CUDA_ROW_TILE_OPTIONS:
+            raise ValueError(
+                f"CUDA row tile must be one of {CUDA_ROW_TILE_OPTIONS}."
+            )
+        self.cuda_row_tile = int(cuda_row_tile)
+        for block in self.transformer_blocks:
+            block.row_tile = self.cuda_row_tile
+            for projection in (block.qkv_proj, block.out_proj, block.fc1, block.fc2):
+                projection.requested_row_tile = self.cuda_row_tile
+                projection.row_tile = self.cuda_row_tile
+        print(
+            f"[H3 CONFIG] CUDA projection row tile: {self.cuda_row_tile}",
+            flush=True,
+        )
         self.use_triton_attention = bool(use_triton_attention)
         if mlp_chunk_rows is not None:
             if isinstance(mlp_chunk_rows, bool) or int(mlp_chunk_rows) != mlp_chunk_rows or int(mlp_chunk_rows) <= 0:
@@ -585,7 +595,7 @@ class H3InferenceEngine:
         # moved to the execution device, then released before the next block.
         for block in self.transformer_blocks:
             block.lora = None
-        self.row_tile = CUDA_ROW_TILE
+        self.row_tile = self.cuda_row_tile
 
         self.layout = build_packed_layout(
             text_length=text_states.shape[0],
