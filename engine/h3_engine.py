@@ -529,7 +529,6 @@ class H3InferenceEngine:
         sparse_video_budget: float | None = None,
         sparse_video_budget_fixed: bool = False,
         profile_transformer: bool = False,
-        projection_matmul_dtype: str = "float32",
         print_tensor_stats: bool = False,
         print_block_progress: bool = True,
         print_memory_stats: bool = False,
@@ -556,17 +555,10 @@ class H3InferenceEngine:
         self.sparse_video_budget = sparse_video_budget
         self.sparse_video_budget_fixed = bool(sparse_video_budget_fixed)
         self.profile_transformer = bool(profile_transformer)
-        if projection_matmul_dtype not in ("float32", "float16"):
-            raise ValueError("projection_matmul_dtype must be 'float32' or 'float16'.")
-        self.projection_matmul_dtype = projection_matmul_dtype
-        projection_dtype = torch.float16 if projection_matmul_dtype == "float16" else torch.float32
         self.profile_totals = {"block_stage": 0.0, "lora_load": 0.0, "block_forward": 0.0, "block_offload": 0.0}
         for block in self.transformer_blocks:
             block.use_triton_attention = self.use_triton_attention
             block.profile_timing = self.profile_transformer
-            block.projection_matmul_dtype = projection_dtype
-            for projection in (block.qkv_proj, block.out_proj, block.fc1, block.fc2):
-                projection.matmul_dtype = projection_dtype
             block.profile_totals = {"attention": 0.0, "mlp": 0.0, "qkv_proj": 0.0, "out_proj": 0.0, "fc1_proj": 0.0, "fc2_proj": 0.0}
         self.seed = int(seed)
         self.lora = lora
