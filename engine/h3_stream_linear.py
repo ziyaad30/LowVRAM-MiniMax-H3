@@ -1104,8 +1104,15 @@ if _triton is not None:
             scale = _tl.where(scale_index[None, :] < 4, s_a & 63, (s_b & 15) | ((s_c >> 6) << 4))
             minimum = _tl.where(scale_index[None, :] < 4, s_b & 63, (s_b >> 4) | ((s_a >> 6) << 4))
 
-            d_bits = _tl.load(P + row_base, rn < ROWS, other=0).to(_tl.uint16)
-            dm_bits = _tl.load(P + row_base + 2, rn < ROWS, other=0).to(_tl.uint16)
+            # The packed source is uint8: explicitly assemble each little-endian
+            # FP16 word from both bytes before bitcasting. Loading one byte and
+            # widening it to uint16 corrupts every Q4_K block scale.
+            d_lo = _tl.load(P + row_base, rn < ROWS, other=0).to(_tl.uint16)
+            d_hi = _tl.load(P + row_base + 1, rn < ROWS, other=0).to(_tl.uint16)
+            dm_lo = _tl.load(P + row_base + 2, rn < ROWS, other=0).to(_tl.uint16)
+            dm_hi = _tl.load(P + row_base + 3, rn < ROWS, other=0).to(_tl.uint16)
+            d_bits = d_lo | (d_hi << 8)
+            dm_bits = dm_lo | (dm_hi << 8)
             d = _tl.cast(d_bits, _tl.float16, bitcast=True).to(_tl.float32)
             dmin = _tl.cast(dm_bits, _tl.float16, bitcast=True).to(_tl.float32)
             weight = d[:, None] * scale.to(_tl.float32) * qv - dmin[:, None] * minimum.to(_tl.float32) * _tl.full((1, BK), 1.0, _tl.float32)
