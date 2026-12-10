@@ -1172,6 +1172,7 @@ class TiledGGUFLinear(torch.nn.Module):
         )
         self.profile_tile_stages = False
         self.last_tile_profile = {"read": 0.0, "decode": 0.0, "matmul": 0.0}
+        self.matmul_dtype = torch.float32
 
     @torch.inference_mode()
     def forward(self, x):
@@ -1206,6 +1207,11 @@ class TiledGGUFLinear(torch.nn.Module):
             device=self.device,
             dtype=torch.float32,
         ).contiguous()
+        matmul_activation = (
+            activation.to(torch.float16)
+            if self.matmul_dtype == torch.float16
+            else activation
+        )
 
         output = torch.empty(
             (tokens, self.output_rows),
@@ -1302,13 +1308,22 @@ class TiledGGUFLinear(torch.nn.Module):
                 matmul_end = torch.cuda.Event(enable_timing=True) if profile_stages else None
                 if matmul_start is not None:
                     matmul_start.record()
+                matmul_weight = (
+                    weight.to(torch.float16)
+                    if self.matmul_dtype == torch.float16
+                    else weight
+                )
+                tile_output = torch.matmul(
+                    matmul_activation,
+                    matmul_weight.T,
+                )
                 output[
                     :,
                     row_start:row_start + rows,
-                ] = torch.matmul(
-                    activation,
-                    weight.T,
-                )
+                ] = tile_output.to(torch.float32)
+                if matmul_weight is not weight:
+                    del matmul_weight
+                del tile_output
                 if matmul_end is not None:
                     matmul_end.record()
                     matmul_events.append((matmul_start, matmul_end))
