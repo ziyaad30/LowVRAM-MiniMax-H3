@@ -1,7 +1,7 @@
 """Read-only GGUF compatibility diagnostic for MiniMax H3 Q4_K.
 
 Run: python debug_gguf_loader_app.py
-No model weights are decoded, no generation is run, and no report files are written.
+One real Q4_K row is decoded on CPU and CUDA when available. No generation or report files.
 """
 from __future__ import annotations
 
@@ -10,14 +10,21 @@ from pathlib import Path
 
 from flask import Flask, jsonify, render_template_string, request
 
+import numpy as np
+import torch
+
 from management.settings import SETTINGS
-from engine.h3_stream_linear import GGUF, TYPE_Q2_K, TYPE_Q3_K
+from engine.h3_stream_linear import (
+    GGUF, TYPE_Q2_K, TYPE_Q3_K, TYPE_Q4_K,
+    Q4K_BLOCK_ELEMENTS, Q4K_BLOCK_BYTES,
+    decode_q4k, decode_q4k_reference, _decode_q4k_torch, test_q4k_decoder,
+)
 
 ROOT = Path(__file__).resolve().parent
 DEFAULT_Q4_PATH = str(SETTINGS.model_path).replace("Q3_K", "Q4_K")
-Q4_K_TYPE = 12
-Q4_K_ELEMENTS = 256
-Q4_K_BYTES = 144
+Q4_K_TYPE = TYPE_Q4_K
+Q4_K_ELEMENTS = Q4K_BLOCK_ELEMENTS
+Q4_K_BYTES = Q4K_BLOCK_BYTES
 
 app = Flask(__name__)
 _lock = threading.Lock()
@@ -34,7 +41,7 @@ button{background:#7c9cff;color:#10151d;border:0;border-radius:8px;padding:10px 
 pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#c8d6e8;line-height:1.55;margin:8px 0 0}
 </style></head><body>
 <h1>MiniMax H3 · GGUF compatibility</h1>
-<p class="muted">Read-only header and tensor-layout check. No generation, weight decoding, or output files.</p>
+<p class="muted">Checks GGUF layout, Q4_K decoder parity, and one real model row on CPU/CUDA. No generation or output files.</p>
 <div class="panel">
 <label for="path">GGUF model path</label>
 <input id="path" value="{{ default_path }}">
@@ -61,25 +68,7 @@ def inspect_model(path_text: str) -> str:
     if not path.is_file():
         raise FileNotFoundError(f"Model not found: {path}")
 
-    original_storage_size = GGUF.storage_size
-
-    def diagnostic_storage_size(tensor):
-        # Q4_K: GGML type 12, 256 values in each 144-byte block.
-        if tensor.ggml_type == Q4_K_TYPE:
-            if tensor.elements % Q4_K_ELEMENTS:
-                raise ValueError(f"Q4_K tensor is not block-aligned: {tensor.name}")
-            return (tensor.elements // Q4_K_ELEMENTS) * Q4_K_BYTES
-        return original_storage_size(tensor)
-
-    gguf = None
-    try:
-        # This temporary override is diagnostic-only. It lets the existing
-        # metadata parser validate Q4_K offsets without changing production code.
-        GGUF.storage_size = staticmethod(diagnostic_storage_size)
-        gguf = GGUF(str(path))
-    finally:
-        GGUF.storage_size = staticmethod(original_storage_size)
-
+    gguf = GGUF(str(path))
     try:
         counts = {}
         samples = {}
@@ -113,19 +102,43 @@ def inspect_model(path_text: str) -> str:
             lines.append(f"Q4 BLOCK LAYOUT: 256 values / 144 bytes | {'PASS' if not bad_alignment else 'FAIL alignment'}")
             if bad_alignment:
                 lines.append(f"BAD Q4 MATRIX WIDTHS: {len(bad_alignment)}")
-            lines.extend([
-                "EXISTING LOADER Q4_K: FAIL (type 12 not implemented)",
-                "CUDA Q4_K DECODE: FAIL (only Q2_K/Q3_K dispatch exists)",
-                "TRITON Q4_K DEQUANT: NOT PRESENT (Triton path is attention only)",
-            ])
+            test_q4k_decoder()
+            lines.append("Q4 SYNTHETIC PARITY: PASS (reference / Numba / Torch CPU" +
+                         (" / CUDA)" if torch.cuda.is_available() else ")"))
+            sample_name = next(
+                (t.name for t in gguf.tensors.values()
+                 if t.ggml_type == Q4_K_TYPE and len(t.dims) == 2),
+                None,
+            )
+            if sample_name is None:
+                raise RuntimeError("No Q4_K matrix available for real-row test")
+            sample_tensor = gguf.tensors[sample_name]
+            raw = gguf.read_tensor_rows(sample_name, 0, 1)
+            cpu_reference = decode_q4k_reference(raw)
+            cpu_decoded = decode_q4k(raw)
+            np.testing.assert_allclose(cpu_decoded, cpu_reference, rtol=0, atol=0)
+            if not np.isfinite(cpu_decoded).all():
+                raise FloatingPointError("Non-finite values in decoded Q4_K row")
+            lines.append(f"REAL Q4 ROW CPU: PASS ({sample_name}, 1 x {sample_tensor.input_width})")
+            if torch.cuda.is_available():
+                cuda_decoded = _decode_q4k_torch(
+                    raw, 1, sample_tensor.input_width, "cuda:0"
+                ).cpu().numpy().reshape(-1)
+                np.testing.assert_allclose(cuda_decoded, cpu_reference, rtol=1e-6, atol=1e-6)
+                lines.append("REAL Q4 ROW CUDA: PASS (matches CPU reference)")
+            else:
+                lines.append("REAL Q4 ROW CUDA: SKIPPED (CUDA unavailable)")
+            lines.append("EXISTING LOADER Q4_K: PASS")
+            lines.append("CUDA Q4_K DECODE: " + ("PASS" if torch.cuda.is_available() else "NOT TESTED"))
+            lines.append("TRITON Q4_K DEQUANT: NOT PRESENT (Triton path is attention only)")
         else:
             lines.extend([
                 f"Q3/Q2 EXISTING TYPES: {'PASS' if q2_count + q3_count else 'not found'}",
                 "Q4_K: not found in this model",
             ])
         lines.append("HEADER / TENSOR OFFSETS: PASS")
-        lines.append("No tensor weights were decoded or copied.")
-        return "\n".join(lines)
+        lines.append("No generation or report files created.")
+        return "\\n".join(lines)
     finally:
         gguf.close()
 
