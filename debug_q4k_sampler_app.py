@@ -1,7 +1,7 @@
-"""Dedicated one-step Q4_K FL2VA sampler test.
+"""Configurable Q4_K FL2VA sampler test.
 
 Run: python debug_q4k_sampler_app.py
-Test: Q4_K, Euler, 480x480, 39 frames, 1 step, seed 42.
+Defaults: Q4_K, Euler, 480x480, 39 frames, 1 step, seed 42.
 Uses the existing H3Pipeline; no alternate engine or test/report files.
 """
 from __future__ import annotations
@@ -70,6 +70,7 @@ button.cancel{background:#42232d;color:#ffb3c0;border:1px solid #77404e}
 #stage{font-weight:750;color:#dce8f8;margin-top:14px}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1119;border:1px solid #29394c;border-radius:9px;padding:13px;color:#c8d7e9;font:11px/1.55 Consolas,monospace;max-height:420px;overflow:auto}
 textarea{width:100%;min-height:82px;resize:vertical;background:#0b1119;border:1px solid #344255;border-radius:8px;color:#e8edf5;padding:10px;font:13px/1.5 Segoe UI,Arial}
+.controls{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}.control label{display:block;color:#91a0b4;font-size:10px;font-weight:800;letter-spacing:1px;margin-bottom:6px}.control input{width:100%;background:#0b1119;border:1px solid #344255;border-radius:8px;color:#e8edf5;padding:11px;font:15px Segoe UI,Arial}
 video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:12px}
 @media(max-width:600px){.grid{grid-template-columns:repeat(2,1fr)}.actions{flex-direction:column}}
 </style></head>
@@ -80,11 +81,16 @@ video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:1
  <div class="grid">
   <div class="metric"><span>MODEL</span><b>Q4_K</b></div>
   <div class="metric"><span>RESOLUTION</span><b>480 × 480</b></div>
-  <div class="metric"><span>FRAMES</span><b>39 · 1.63 sec</b></div>
-  <div class="metric"><span>STEPS</span><b>1 · Euler</b></div>
+  <div class="metric"><span>FPS</span><b>24</b></div>
+  <div class="metric"><span>SAMPLER</span><b>Euler</b></div>
   <div class="metric"><span>SEED</span><b>42</b></div>
   <div class="metric"><span>ATTENTION</span><b>30% sparse</b></div>
  </div>
+ <div class="controls">
+  <div class="control"><label for="frames">FRAME COUNT</label><input id="frames" type="number" min="1" step="1" value="39"></div>
+  <div class="control"><label for="steps">SAMPLING STEPS</label><input id="steps" type="number" min="1" step="1" value="1"></div>
+ </div>
+ <p class="sub" id="duration" style="margin:8px 0 0">39 frames · 1.63 seconds at 24 FPS</p>
  <p class="sub" style="margin:15px 0 7px">PROMPT</p>
  <textarea id="prompt">A cinematic close-up of a musician playing piano in a warmly lit room, natural performance and synchronized sound.</textarea>
  <div class="actions">
@@ -129,13 +135,18 @@ async function refresh(){
   if(!['queued','running','cancelling'].includes(s.state)&&poll){clearInterval(poll);poll=null;}
  }catch(e){$('stage').textContent='Status connection lost: '+e.message;}
 }
+function updateDuration(){const f=Math.max(0,Number($('frames').value)||0);$('duration').textContent=f+' frames · '+(f/24).toFixed(2)+' seconds at 24 FPS';}
+$('frames').addEventListener('input',updateDuration);updateDuration();
 $('run').onclick=async()=>{
+ const frames=Number($('frames').value),steps=Number($('steps').value);
+ if(!Number.isInteger(frames)||frames<1){$('report').textContent='Enter a whole frame count greater than 0.';return;}
+ if(!Number.isInteger(steps)||steps<1){$('report').textContent='Enter a whole step count greater than 0.';return;}
  $('report').textContent='Starting Q4_K test…';$('video').hidden=true;$('video').removeAttribute('src');$('video').load();
  try{
   const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:$('prompt').value,frames,steps})});
   const d=await r.json();if(!r.ok)throw Error(d.error||'Could not start test');
   await refresh();if(!poll)poll=setInterval(refresh,1000);
- }catch(e){$('report').textContent='FAILED\n'+e.message;}
+ }catch(e){$('report').textContent='FAILED\\n'+e.message;}
 };
 $('cancel').onclick=async()=>{try{await fetch('/api/cancel',{method:'POST'});await refresh();}catch(e){}};
 refresh();setInterval(()=>{if(!poll)refresh();},3000);
@@ -195,9 +206,9 @@ def _run_test(prompt: str, frames: int, steps: int) -> None:
             prompt=prompt,
             width=TEST_WIDTH,
             height=TEST_HEIGHT,
-            frames=TEST_FRAMES,
+            frames=frames,
             fps=TEST_FPS,
-            steps=TEST_STEPS,
+            steps=steps,
             seed=TEST_SEED,
             sampler=TEST_SAMPLER,
             sparse_video_budget=0.30,
@@ -275,6 +286,13 @@ def run_test():
     prompt = str(data.get("prompt", "")).strip()
     if not prompt:
         return jsonify({"error": "Enter a prompt."}), 400
+    try:
+        frames = int(data.get("frames", TEST_FRAMES))
+        steps = int(data.get("steps", TEST_STEPS))
+    except (TypeError, ValueError, OverflowError):
+        return jsonify({"error": "Frames and steps must be whole numbers."}), 400
+    if frames < 1 or steps < 1:
+        return jsonify({"error": "Frames and steps must both be greater than 0."}), 400
     with _lock:
         _state.update(
             state="queued",
