@@ -1241,6 +1241,9 @@ def sample(
         require(abs(float(mapped_audio_sigma) - sigma_audio) < 1e-6,
                 "Video/audio sigma schedules do not match the H3 mapping")
         print(f"\n========== DENOISING STEP {index + 1}/{steps} ==========", flush=True)
+        step_clock = time.perf_counter()
+        if getattr(engine, "profile_transformer", False):
+            torch.cuda.synchronize()
         video_prediction, audio_prediction = engine.forward(
             video_latent=video_latent,
             audio_latent=audio_latent,
