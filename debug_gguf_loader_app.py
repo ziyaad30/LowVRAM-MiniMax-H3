@@ -138,7 +138,7 @@ def inspect_model(path_text: str) -> str:
             ])
         lines.append("HEADER / TENSOR OFFSETS: PASS")
         lines.append("No generation or report files created.")
-        return "\\n".join(lines)
+        return "\n".join(lines)
     finally:
         gguf.close()
 
