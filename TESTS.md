@@ -155,3 +155,14 @@ Separate **proposed**, **running**, **completed**, **failed**, and **not tested*
 - Default workload: 256 activation tokens, one warmup plus two measured repetitions per tile.
 - This is a short projection-only benchmark; it does not load the text encoder, run the transformer, decode video/audio, or write intermediate files.
 - Purpose: establish the best GTX 1650-safe tile size before implementing a fused Q4_K decode+matmul kernel. No full video rerun is requested.
+
+
+## GTX 1650 Q4_K FC1 row-tile benchmark — user result
+
+- Status: **PASS** (run by user on NVIDIA GeForce GTX 1650).
+- Tensor: `blocks.0.mlp.fc1.weight`, shape [28672, 5376], 256 activation tokens.
+- Wall times: tile 128 = 0.4434 s; 256 = 0.2524 s; 512 = 0.1479 s; 1024 = 0.1048 s.
+- Tile 1024 is 4.23x faster than tile 128; peak CUDA allocation 102.8 MB.
+- Max absolute output difference from tile 128: approximately 6.3e-5.
+- Action: set `CUDA_MIN_ROW_TILE = 1024` for CUDA streamed projections. CPU row tiling is unchanged.
+- This applies the measured tile size to transformer projections; it is not a claim that full-video generation is already 4.23x faster. Full pipeline impact remains unmeasured.
