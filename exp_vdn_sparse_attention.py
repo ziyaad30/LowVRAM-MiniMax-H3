@@ -105,13 +105,22 @@ def build_frame_aware_route(
     mandatory = local_keys | first_anchor[None, :] | last_anchor[None, :]
 
     target_keep = max(1, min(nvideo_keys, math.ceil(float(video_budget) * nvideo_keys)))
-    mandatory_count = mandatory.sum(-1)
+    # Routing decisions are per batch and attention head because pooled Q/K
+    # similarity differs across heads. Expand the geometric mandatory mask to
+    # [B,H,Q_video,K_video] before top-k scatter.
+    mandatory_bh = mandatory.view(1, 1, *mandatory.shape).expand(
+        b, heads, -1, -1
+    )
+    mandatory_count = mandatory_bh.sum(-1)
     optional_count = (target_keep - mandatory_count).clamp(min=0, max=nvideo_keys)
     max_optional = int(optional_count.max().item())
-    optional = torch.zeros_like(mandatory)
+    optional = torch.zeros(
+        (b, heads, mandatory.shape[0], mandatory.shape[1]),
+        device=q.device, dtype=torch.bool,
+    )
     if max_optional:
         candidate_scores = scores[:, :, :, :].masked_fill(
-            mandatory[None, None, :, :], -torch.inf
+            mandatory_bh, -torch.inf
         )
         _top_scores, top_ids = torch.topk(candidate_scores, k=min(max_optional, nvideo_keys), dim=-1)
         ranks = torch.arange(top_ids.shape[-1], device=q.device)
@@ -122,7 +131,7 @@ def build_frame_aware_route(
             valid.expand(b, heads, -1, -1).to(torch.bool),
         )
 
-    keep_video = mandatory[None, None, :, :] | optional
+    keep_video = mandatory_bh | optional
     # Non-video keys remain dense, preserving text/audio and the partial tile
     # immediately before the video segment, exactly like the existing route.
     context_ids = torch.arange(k0, device=q.device, dtype=torch.long)
