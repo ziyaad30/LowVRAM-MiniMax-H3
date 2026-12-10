@@ -122,10 +122,9 @@ video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:1
  <div class="meta"><span id="blocks">0 / 50 transformer blocks</span><span id="percent">0%</span></div>
  <div id="stage">Ready to run.</div>
 </section>
-<section class="panel results-panel">
- <div class="result-head"><b>TEST RESULT</b><button type="button" id="copyResult">COPY JSON</button></div>
- <pre id="report">No test run yet.</pre>
- <video id="video" controls playsinline hidden></video>
+<section class="panel results-panel" id="videoPanel" hidden>
+ <pre id="report" hidden></pre>
+ <video id="video" controls playsinline></video>
 </section>
 </div>
 </main>
@@ -148,10 +147,11 @@ function render(s){
  $('fill').style.width=pct+'%';$('percent').textContent=Math.round(pct)+'%';
  $('blocks').textContent=done+' / '+total+' transformer blocks';
  $('run').disabled=active;$('cancel').disabled=!active;
- if(s.error){$('report').textContent='FAILED\n'+s.error;}
+ if(s.error){$('report').textContent='FAILED\n'+s.error;$('stage').textContent='Test failed: '+s.error;}
  if(s.result){
   $('report').textContent=JSON.stringify(s.result,null,2);
-  if($('video').hidden){$('video').src='/api/video?run='+Date.now();$('video').hidden=false;}
+  $('videoPanel').hidden=false;
+  if(!$('video').src){$('video').src='/api/video?run='+Date.now();$('video').load();}
  }
 }
 async function refresh(){
@@ -177,7 +177,7 @@ $('run').onclick=async()=>{
  if(!Number.isInteger(steps)||steps<1){$('report').textContent='Enter a whole step count greater than 0.';return;}
  if(!Number.isFinite(turboStrength)||turboStrength<0){$('report').textContent='Turbo strength must be a non-negative number.';return;}
  if(!Number.isFinite(mysticStrength)||mysticStrength<0){$('report').textContent='Mystic-V5 strength must be a non-negative number.';return;}
- $('report').textContent='Starting Q4_K test…';$('video').hidden=true;$('video').removeAttribute('src');$('video').load();
+ $('report').textContent='';$('videoPanel').hidden=true;$('video').removeAttribute('src');$('video').load();
  try{
   const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode,image_data_url:mode==='I2V'?imageData:null,prompt:$('prompt').value,width,height,frames,steps,seed,turbo_lora_path:turboPath,turbo_lora_strength:turboStrength,mystic_lora_path:mysticPath,mystic_lora_strength:mysticStrength})});
   const d=await r.json();if(!r.ok)throw Error(d.error||'Could not start test');
@@ -186,7 +186,7 @@ $('run').onclick=async()=>{
 };
 $('cancel').onclick=async()=>{try{await fetch('/api/cancel',{method:'POST'});await refresh();}catch(e){}};
 refresh();
-$('copyResult').onclick=async()=>{const value=$('report').textContent;try{await navigator.clipboard.writeText(value);$('copyResult').textContent='COPIED';setTimeout(()=>{$('copyResult').textContent='COPY JSON';},1200);}catch(e){const range=document.createRange();range.selectNodeContents($('report'));const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);$('report').focus();}};
+
 </script></body></html>"""
 
 
