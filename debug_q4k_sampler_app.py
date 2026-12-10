@@ -395,8 +395,18 @@ def run_test():
         return jsonify({"error": "Mode must be T2V or FL2VA."}), 400
     image_path = None
     last_image_path = None
-    image_data_url = str(data.get("image_data_url", data.get("first_image_data_url", "")))
-    last_image_data_url = str(data.get("last_image_data_url", ""))
+    image_data_url = data.get("image_data_url", data.get("first_image_data_url"))
+    last_image_data_url = data.get("last_image_data_url")
+    # The browser sends JavaScript null when an optional image is not selected.
+    # Do not stringify it: "None" is truthy and gets mistaken for a data URL.
+    if image_data_url is None:
+        image_data_url = ""
+    if last_image_data_url is None:
+        last_image_data_url = ""
+    if not isinstance(image_data_url, str) or not isinstance(last_image_data_url, str):
+        return jsonify({"error": "Reference images must be valid image data URLs."}), 400
+    image_data_url = image_data_url.strip()
+    last_image_data_url = last_image_data_url.strip()
     if not prompt:
         if image_path:
             Path(image_path).unlink(missing_ok=True)
