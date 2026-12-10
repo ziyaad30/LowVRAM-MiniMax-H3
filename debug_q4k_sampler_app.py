@@ -145,7 +145,7 @@ function updateDuration(){const f=Math.max(0,Number($('frames').value)||0);$('du
 $('frames').addEventListener('input',updateDuration);updateDuration();
 $('run').onclick=async()=>{
  const frames=Number($('frames').value),steps=Number($('steps').value),turboStrength=Number($('turboStrength').value),turboPath=$('turboPath').value.trim();
- if(!Number.isInteger(frames)||frames<1){$('report').textContent='Enter a whole frame count greater than 0.';return;}
+ if(!Number.isInteger(frames)||frames<5||(frames-5)%17!==0){$('report').textContent='Frames must be 5 + 17*n (5, 22, 39, 56, …).';return;}
  if(!Number.isInteger(steps)||steps<1){$('report').textContent='Enter a whole step count greater than 0.';return;}
  if(!Number.isFinite(turboStrength)||turboStrength<0){$('report').textContent='Turbo strength must be a non-negative number.';return;}
  $('report').textContent='Starting Q4_K test…';$('video').hidden=true;$('video').removeAttribute('src');$('video').load();
@@ -312,8 +312,10 @@ def run_test():
             raise ValueError("Counts must be whole numbers.")
     except (TypeError, ValueError, OverflowError):
         return jsonify({"error": "Frames and steps must be whole numbers."}), 400
-    if frames < 1 or steps < 1:
-        return jsonify({"error": "Frames and steps must both be greater than 0."}), 400
+    if frames < 5 or (frames - 5) % 17 != 0:
+        return jsonify({"error": "Frames must be 5 + 17*n (5, 22, 39, 56, ...)."}), 400
+    if steps < 1:
+        return jsonify({"error": "Steps must be greater than 0."}), 400
     turbo_lora_path = str(data.get("turbo_lora_path", "")).strip()
     try:
         turbo_lora_strength = float(data.get("turbo_lora_strength", 1.0))
