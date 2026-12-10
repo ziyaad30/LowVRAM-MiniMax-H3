@@ -885,7 +885,11 @@ class H3InferenceEngine:
             # Stage only the active block's small norm buffers on CUDA.
             # Projection matrices remain mmap-backed and are decoded by row
             # tile; all inactive block buffers remain on CPU.
+            profile_clock = time.perf_counter()
             block.to(device="cuda:0")
+            if self.profile_transformer:
+                torch.cuda.synchronize()
+                self.profile_totals["block_stage"] += time.perf_counter() - profile_clock
             try:
                 # Load only this block's LoRA factors. Keeping all 50 adapters
                 # resident would defeat the memory-bounded streamed execution.
