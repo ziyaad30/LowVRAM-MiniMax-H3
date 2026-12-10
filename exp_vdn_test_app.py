@@ -20,29 +20,31 @@ import test_app
 import engine.h3_sparse_native.attention as attention
 from exp_vdn_sparse_attention import sparse_video_attention, smoke_test
 
-WINDOW_RADIUS = int(os.environ.get("EXP_VDN_WINDOW_RADIUS", "1"))
-EXPERIMENT_STEPS = int(os.environ.get("EXP_VDN_STEPS", "1"))
-if WINDOW_RADIUS < 0:
-    raise ValueError("EXP_VDN_WINDOW_RADIUS must be non-negative.")
-if EXPERIMENT_STEPS < 1:
-    raise ValueError("EXP_VDN_STEPS must be at least 1.")
-
-# Default to one denoising step so the first route/performance check is short.
-# Set EXP_VDN_STEPS=4 for a full comparison after the one-step run looks sound.
+WINDOW_RADIUS = 1
+EXPERIMENT_STEPS = 4
+DEFAULT_WIDTH, DEFAULT_HEIGHT, DEFAULT_FRAMES = 480, 480, 39
+if WINDOW_RADIUS < 0 or EXPERIMENT_STEPS < 1:
+    raise ValueError("Window radius must be non-negative and steps must be positive.")
 test_app.STEPS = EXPERIMENT_STEPS
 
 # H3 video patch tokens: VAE spatial compression 8x, followed by 2x2 patches.
 # The test app's fixed canvas is read from its own constants, not duplicated.
 if test_app.WIDTH % 16 or test_app.HEIGHT % 16:
     raise RuntimeError("Experimental frame routing requires dimensions divisible by 16.")
-TOKENS_PER_FRAME = (test_app.WIDTH // 16) * (test_app.HEIGHT // 16)
+TOKENS_PER_FRAME = (DEFAULT_WIDTH // 16) * (DEFAULT_HEIGHT // 16)
+_worker_context = threading.local()
+
+
+def _tokens_per_frame(width, height):
+    if width % 32 or height % 32:
+        raise ValueError("Width and height must be multiples of 32.")
+    return (width // 16) * (height // 16)
 
 
 def _experimental_attention(q, k, v, *, video_start, video_budget):
-    return sparse_video_attention(
-        q, k, v, video_start=video_start, video_budget=video_budget,
-        tokens_per_frame=TOKENS_PER_FRAME, window_radius=WINDOW_RADIUS,
-    )
+    tpf = getattr(_worker_context, "tokens_per_frame", TOKENS_PER_FRAME)
+    return sparse_video_attention(q, k, v, video_start=video_start,
+        video_budget=video_budget, tokens_per_frame=tpf, window_radius=WINDOW_RADIUS)
 
 
 def _experimental_smoke_test():
@@ -101,11 +103,14 @@ test_app.app.config["MAX_CONTENT_LENGTH"] = 21 * 1024 * 1024
 # Inject the optional uploaded image into the existing pipeline call only for
 # this worker thread. The original T2V worker, pipeline, and production files
 # remain unchanged.
-_worker_context = threading.local()
 _original_generate_capture = test_app._generate_with_profile_capture
 
 def _generate_with_optional_i2v(pipeline, **kwargs):
     image_path = getattr(_worker_context, "image_path", None)
+    kwargs.update(width=getattr(_worker_context, "width", DEFAULT_WIDTH),
+        height=getattr(_worker_context, "height", DEFAULT_HEIGHT),
+        frames=getattr(_worker_context, "frames", DEFAULT_FRAMES),
+        steps=getattr(_worker_context, "steps", EXPERIMENT_STEPS))
     if image_path:
         kwargs["image_path"] = image_path
     return _original_generate_capture(pipeline, **kwargs)
@@ -114,18 +119,30 @@ test_app._generate_with_profile_capture = _generate_with_optional_i2v
 
 _original_experimental_worker = _run_test_with_experimental_report
 
-def _run_test_with_optional_i2v(*args, image_path=None, **kwargs):
+def _run_test_with_optional_i2v(*args, image_path=None, run_config=None, **kwargs):
+    c = run_config or {}
     _worker_context.image_path = image_path
+    _worker_context.width = c.get("width", DEFAULT_WIDTH)
+    _worker_context.height = c.get("height", DEFAULT_HEIGHT)
+    _worker_context.frames = c.get("frames", DEFAULT_FRAMES)
+    _worker_context.steps = c.get("steps", EXPERIMENT_STEPS)
+    _worker_context.tokens_per_frame = _tokens_per_frame(_worker_context.width, _worker_context.height)
     try:
         _original_experimental_worker(*args, **kwargs)
         with test_app._lock:
             report = test_app._state.get("result")
             if isinstance(report, dict):
-                report.setdefault("test", {})["mode"] = "I2V" if image_path else "T2V"
+                t = report.setdefault("test", {})
+                t.update(mode="I2V" if image_path else "T2V",
+                    width=_worker_context.width, height=_worker_context.height,
+                    frames=_worker_context.frames, steps=_worker_context.steps)
                 if image_path:
-                    report["test"]["first_frame_conditioning"] = True
+                    t["first_frame_conditioning"] = True
     finally:
         _worker_context.image_path = None
+        _worker_context.width, _worker_context.height = DEFAULT_WIDTH, DEFAULT_HEIGHT
+        _worker_context.frames, _worker_context.steps = DEFAULT_FRAMES, EXPERIMENT_STEPS
+        _worker_context.tokens_per_frame = TOKENS_PER_FRAME
         if image_path:
             try:
                 Path(image_path).unlink(missing_ok=True)
@@ -146,6 +163,15 @@ def _experimental_api_run():
     if not prompt:
         return jsonify({"error": "Enter a prompt."}), 400
     try:
+        width, height = int(data.get("width", DEFAULT_WIDTH)), int(data.get("height", DEFAULT_HEIGHT))
+        frames, steps = int(data.get("frames", DEFAULT_FRAMES)), int(data.get("steps", EXPERIMENT_STEPS))
+        if not (256 <= width <= 1024 and 256 <= height <= 1024 and width % 32 == 0 and height % 32 == 0):
+            raise ValueError("Width and height must be 256–1024 and multiples of 32.")
+        if not 1 <= frames <= 257:
+            raise ValueError("Frames must be between 1 and 257.")
+        if not 1 <= steps <= 100:
+            raise ValueError("Steps must be between 1 and 100.")
+        _tokens_per_frame(width, height)
         seed_raw = data.get("seed", "42")
         seed = int(seed_raw)
         if float(seed_raw) != seed:
@@ -188,15 +214,16 @@ def _experimental_api_run():
         upload_path = upload_dir / f"exp_i2v_{uuid.uuid4().hex}{suffix}"
         upload_path.write_bytes(payload)
 
+    run_config = {"width": width, "height": height, "frames": frames, "steps": steps}
     with test_app._lock:
         test_app._state.update(state="queued", worker_active=True, stage="Queued",
-            completed=0, total=EXPERIMENT_STEPS * 50, started=None,
+            completed=0, total=steps * 50, started=None,
             elapsed_seconds=0.0, result=None, error=None)
     try:
         threading.Thread(
             target=test_app._run_test,
             args=(prompt, seed, budget, cuda_row_tile, turbo_path, turbo_strength, mystic_path, mystic_strength),
-            kwargs={"image_path": str(upload_path) if upload_path else None},
+            kwargs={"image_path": str(upload_path) if upload_path else None, "run_config": run_config},
             daemon=True, name="h3-exp-frame-aware-test",
         ).start()
     except Exception:
@@ -212,7 +239,7 @@ test_app.app.view_functions["api_run"] = _experimental_api_run
 if __name__ == "__main__":
     print(
         "[EXP VDN] Experimental app: http://127.0.0.1:7875 | "
-        f"window_radius={WINDOW_RADIUS} | steps={EXPERIMENT_STEPS} | tokens_per_frame={TOKENS_PER_FRAME}",
+        f"window_radius={WINDOW_RADIUS} | default_steps={EXPERIMENT_STEPS} | canvas={DEFAULT_WIDTH}x{DEFAULT_HEIGHT}x{DEFAULT_FRAMES}",
         flush=True,
     )
     test_app.app.run(host="127.0.0.1", port=test_app.PORT, debug=False, threaded=True)
