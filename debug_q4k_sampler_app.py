@@ -470,10 +470,9 @@ def run_test():
             last_image_path = save_reference_image(last_image_data_url, "h3_last_frame_")
         if mode == "I2V" and not image_path:
             raise ValueError("I2V requires a first-frame image.")
-        if mode == "T2V" and (image_path or last_image_path):
-            mode = "FL2VA"
-        if mode == "FL2VA" and not (image_path or last_image_path):
-            raise ValueError("FL2VA requires a first-frame image, last-frame image, or both.")
+        # Frame images are optional: no images means T2V; either endpoint
+        # (or both) means FL2VA conditioning.
+        mode = "FL2VA" if (image_path or last_image_path) else "T2V"
     except (ValueError, KeyError, binascii.Error) as exc:
         for temporary_image_path in (image_path, last_image_path):
             if temporary_image_path:
