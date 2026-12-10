@@ -56,7 +56,7 @@ PAGE = r"""<!doctype html>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#0b1017;color:#e8edf5;font:14px Segoe UI,Arial,sans-serif}
-main{max-width:900px;margin:38px auto;padding:0 18px}
+main{width:100%;max-width:none;margin:0;padding:30px clamp(18px,3vw,48px) 42px;display:grid;grid-template-columns:minmax(360px,1.05fr) minmax(380px,.95fr);gap:0 22px;align-items:start}h1,.sub{grid-column:1/-1}h1{margin-top:0}.settings-panel{grid-column:1;grid-row:3 / span 2}.progress-panel{grid-column:2;grid-row:3}.results-panel{grid-column:2;grid-row:4}
 h1{font-size:23px;margin:0 0 5px}
 .sub{color:#91a0b4;font-size:12px}
 .panel{background:#151e2a;border:1px solid #304054;border-radius:13px;padding:19px;margin-top:17px}
@@ -76,7 +76,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1119;border:1px so
 textarea{width:100%;min-height:82px;resize:vertical;background:#0b1119;border:1px solid #344255;border-radius:8px;color:#e8edf5;padding:10px;font:13px/1.5 Segoe UI,Arial}
 .controls{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}.control label{display:block;color:#91a0b4;font-size:10px;font-weight:800;letter-spacing:1px;margin-bottom:6px}.control input{width:100%;background:#0b1119;border:1px solid #344255;border-radius:8px;color:#e8edf5;padding:11px;font:15px Segoe UI,Arial}.control.full{grid-column:1/-1}.result-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}.image-thumb{position:relative;display:inline-flex;align-items:center;justify-content:center;width:100%;max-width:320px;height:190px;background:#080d13;border:1px solid #344255;border-radius:9px;overflow:hidden}.image-thumb img{display:block;max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain}.remove-image{position:absolute;top:8px;right:8px;width:30px;height:30px;padding:0;border-radius:50%;background:#202b39;color:#fff;border:1px solid #718096;font-size:21px;line-height:1;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px #0009}.remove-image:hover{background:#713746}.result-head button{padding:8px 12px;font-size:11px}
 video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:12px}
-@media(max-width:600px){.grid{grid-template-columns:repeat(2,1fr)}.actions{flex-direction:column}}
+@media(max-width:820px){main{grid-template-columns:minmax(0,1fr);padding:22px 16px 32px;gap:0}h1,.sub,.settings-panel,.progress-panel,.results-panel{grid-column:1;grid-row:auto}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.actions{flex-direction:row}}@media(max-width:480px){.actions{flex-direction:column}.panel{padding:15px}.controls{gap:9px}}
 </style></head>
 <body><main>
 <h1>MiniMax H3 · Q4_K FL2VA</h1>
