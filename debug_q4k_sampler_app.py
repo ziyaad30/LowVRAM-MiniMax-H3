@@ -91,8 +91,7 @@ video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:1
   <div class="metric"><span>ATTENTION</span><b>30% sparse</b></div>
  </div>
  <div class="controls">
-  <div class="control"><label for="mode">GENERATION MODE</label><select id="mode"><option value="T2V">TEXT TO VIDEO + AUDIO</option><option value="I2V">IMAGE TO VIDEO + AUDIO</option></select></div>
-  <div class="control"><label for="width">WIDTH</label><input id="width" type="number" min="32" step="32" value="480"></div>
+   <div class="control"><label for="width">WIDTH</label><input id="width" type="number" min="32" step="32" value="480"></div>
   <div class="control"><label for="height">HEIGHT</label><input id="height" type="number" min="32" step="32" value="480"></div>
   <div class="control"><label for="frames">FRAME COUNT</label><input id="frames" type="number" min="5" step="17" value="39"></div>
   <div class="control"><label for="steps">SAMPLING STEPS</label><input id="steps" type="number" min="1" step="1" value="1"></div>
@@ -104,7 +103,7 @@ video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:1
   <div class="control"><label for="turboStrength">TURBO STRENGTH</label><input id="turboStrength" type="number" min="0" step="0.05" value="1"></div>
  </div>
  <p class="sub" style="margin:8px 0 0">Leave the path empty to run without Turbo.</p>
- <div class="controls" id="imageControls" hidden><div class="control full"><label for="imageInput">FIRST FRAME IMAGE · I2V</label><input id="imageInput" type="file" accept="image/png,image/jpeg,image/webp"></div><div class="control full"><img id="imagePreview" alt="I2V first-frame preview" hidden style="max-width:100%;max-height:220px;object-fit:contain;border-radius:8px"></div></div>
+ <div class="controls" id="imageControls"><div class="control full"><label for="imageInput">FIRST FRAME IMAGE · I2V</label><input id="imageInput" type="file" accept="image/png,image/jpeg,image/webp"></div><div class="control full"><img id="imagePreview" alt="I2V first-frame preview" hidden style="max-width:100%;max-height:220px;object-fit:contain;border-radius:8px"></div></div>
  <p class="sub" style="margin:15px 0 7px">PROMPT</p>
  <textarea id="prompt">A cinematic close-up of a musician playing piano in a warmly lit room, natural performance and synchronized sound.</textarea>
  <div class="actions">
@@ -129,7 +128,7 @@ const $=id=>document.getElementById(id);
 let poll=null;
 let rememberedImageData=null;
 const storageKey="lowvram_minimax_h3_q4k_sampler_v1";
-const inputIds=["mode","width","height","frames","steps","seed","turboPath","turboStrength","prompt"];
+const inputIds=["width","height","frames","steps","seed","turboPath","turboStrength","prompt"];
 function persistInputs(){const values={};for(const id of inputIds)values[id]=$(id).value;values.imageData=rememberedImageData;try{localStorage.setItem(storageKey,JSON.stringify(values));}catch(e){$("stage").textContent="Settings saved; selected image is too large for browser storage.";}}
 function restoreInputs(){try{const v=JSON.parse(localStorage.getItem(storageKey)||"{}");for(const id of inputIds)if(v[id]!==undefined)$(id).value=v[id];rememberedImageData=v.imageData||null;if(rememberedImageData){$("imagePreview").src=rememberedImageData;$("imagePreview").hidden=false;}}catch(e){localStorage.removeItem(storageKey);}}
 const clock=s=>{s=Math.max(0,Math.floor(Number(s)||0));return [Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(v=>String(v).padStart(2,'0')).join(':')};
@@ -157,12 +156,11 @@ async function refresh(){
 function updateDuration(){const f=Math.max(0,Number($('frames').value)||0);$('duration').textContent=f+' frames · '+(f/24).toFixed(2)+' seconds at 24 FPS';}
 function updateResolution(){$('resolution').textContent=($('width').value||'—')+' × '+($('height').value||'—');}
 function updateSeed(){$('seedDisplay').textContent=$('seed').value==='-1'?'Random':($('seed').value||'—');}
-$('mode').addEventListener('change',()=>{$('imageControls').hidden=$('mode').value!=='I2V';persistInputs();});
 inputIds.forEach(id=>$(id).addEventListener('input',persistInputs));
 $('imageInput').addEventListener('change',async()=>{const file=$('imageInput').files[0];if(!file){rememberedImageData=null;$('imagePreview').hidden=true;persistInputs();return;}try{if(file.size<=1200000){const reader=new FileReader();reader.onload=()=>{rememberedImageData=String(reader.result);$('imagePreview').src=rememberedImageData;$('imagePreview').hidden=false;persistInputs();};reader.readAsDataURL(file);}else{const bitmap=await createImageBitmap(file);const scale=Math.min(1,1600/Math.max(bitmap.width,bitmap.height));const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();rememberedImageData=canvas.toDataURL('image/webp',0.82);$('imagePreview').src=rememberedImageData;$('imagePreview').hidden=false;persistInputs();}}catch(e){$('report').textContent='Could not load the selected image: '+e.message;}});
-restoreInputs();$('imageControls').hidden=$('mode').value!=='I2V';$('frames').addEventListener('input',updateDuration);$('width').addEventListener('input',updateResolution);$('height').addEventListener('input',updateResolution);$('seed').addEventListener('input',updateSeed);updateDuration();updateResolution();updateSeed();
+restoreInputs();$('frames').addEventListener('input',updateDuration);$('width').addEventListener('input',updateResolution);$('height').addEventListener('input',updateResolution);$('seed').addEventListener('input',updateSeed);updateDuration();updateResolution();updateSeed();
 $('run').onclick=async()=>{
- const mode=$('mode').value,imageData=rememberedImageData;
+ const imageData=rememberedImageData,mode=imageData?'I2V':'T2V';
  const width=Number($('width').value),height=Number($('height').value),frames=Number($('frames').value),steps=Number($('steps').value),seed=Number($('seed').value),turboStrength=Number($('turboStrength').value),turboPath=$('turboPath').value.trim();
  if(mode==='I2V'&&!imageData){$('report').textContent='Choose a first-frame image for I2V.';return;}
  persistInputs();
