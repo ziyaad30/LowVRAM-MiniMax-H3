@@ -126,12 +126,12 @@ footer{text-align:center;color:#5e6879;font-size:9px;padding:23px 0 0;letter-spa
 .reference-preview{margin-top:10px;background:linear-gradient(145deg,#111a26,#080d14);border:1px solid #303d50;border-radius:12px;overflow:hidden;box-shadow:0 8px 22px #0003}
 .reference-preview-media{height:220px;display:flex;align-items:center;justify-content:center;padding:10px;background:radial-gradient(ellipse at center,#172130,#080d14 72%);border-bottom:1px solid #263244}
 .reference-preview-media img{display:block;max-width:100%;max-height:200px;width:100%;height:100%;object-fit:contain;object-position:center;border-radius:5px}
+#imagePreview{display:block;max-width:100%;max-height:200px;width:100%;height:100%;object-fit:contain;object-position:center;border-radius:5px;margin:0 auto}
 .reference-preview-meta{padding:9px 11px;display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0}
 .reference-preview-name{font-size:10px;font-weight:700;color:#dce4ef;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .reference-preview-dimensions{font-size:9px;color:#8492a7;white-space:nowrap;font-variant-numeric:tabular-nums}
 .reference-preview-empty{height:100px;display:grid;place-items:center;color:#818b9c;font-size:10px}
 
-/* Multi-image REF2VA preview cards */
 #previews{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px;margin-top:14px}
 .thumb{position:relative;background:linear-gradient(145deg,#111a26,#080d14);border:1px solid #303d50;border-radius:12px;overflow:hidden;min-width:0;box-shadow:0 8px 22px #0003;transition:border-color .15s,transform .15s}
 .thumb:hover{border-color:#8d5279;transform:translateY(-2px)}
@@ -140,8 +140,7 @@ footer{text-align:center;color:#5e6879;font-size:9px;padding:23px 0 0;letter-spa
 .thumb-index{position:absolute;left:9px;top:9px;min-width:23px;height:23px;padding:0 6px;display:grid;place-items:center;border:1px solid #ffffff26;border-radius:7px;background:#080d14dd;color:#f4d5e8;font-size:10px;font-weight:850}
 .thumb-remove{position:absolute;right:8px;top:8px;width:25px;height:25px;padding:0;display:grid;place-items:center;background:#101722dd;color:#fff;border:1px solid #69778b;border-radius:7px;font-size:16px;line-height:1;box-shadow:none;opacity:.82}
 .thumb-meta{padding:8px 10px 9px;min-width:0}.thumb-name{display:block;color:#dce4ef;font-size:10px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.thumb-dimensions{display:block;color:#8492a7;font-size:9px;margin-top:3px;font-variant-numeric:tabular-nums}
-@media(max-width:560px){ #previews{grid-template-columns:repeat(2,minmax(0,1fr))}.thumb-media{height:150px}}
-
+@media(max-width:560px){#previews{grid-template-columns:repeat(2,minmax(0,1fr))}.thumb-media{height:150px}}
 </style></head><body> 
 <div class="shell">
 <header>
