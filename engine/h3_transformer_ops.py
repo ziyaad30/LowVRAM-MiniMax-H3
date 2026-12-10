@@ -689,7 +689,7 @@ class H3TransformerBlock(torch.nn.Module):
         self.print_internal_diagnostics = False
         self.use_triton_attention = False
         self.profile_timing = False
-        self.profile_totals = {"attention": 0.0, "mlp": 0.0}
+        self.profile_totals = {"attention": 0.0, "mlp": 0.0, "qkv_proj": 0.0, "out_proj": 0.0, "fc1_proj": 0.0, "fc2_proj": 0.0}
 
         # TiledGGUFLinear expects a string for its device argument.
         self.device = torch.device(device)
@@ -777,6 +777,23 @@ class H3TransformerBlock(torch.nn.Module):
             row_tile=self.row_tile,
             token_tile=self.token_tile,
         )
+
+    def _profiled_linear(self, name, layer, inputs):
+        """Run one streamed projection with isolated timing when profiling."""
+        if not self.profile_timing:
+            return layer(inputs)
+
+        if self.device.type == "cuda":
+            torch.cuda.synchronize(self.device)
+        started = time.perf_counter()
+        result = layer(inputs)
+        if self.device.type == "cuda":
+            torch.cuda.synchronize(self.device)
+        self.profile_totals[name] = (
+            self.profile_totals.get(name, 0.0)
+            + time.perf_counter() - started
+        )
+        return result
 
     def _load_vector(self, tensor_name):
         return read_checkpoint_vector(
@@ -966,7 +983,7 @@ class H3TransformerBlock(torch.nn.Module):
 
         # TiledGGUFLinear returns CPU FP32 output.
         # Move only the projected activation to the compute device.
-        qkv_cpu = self.qkv_proj(normalized)
+        qkv_cpu = self._profiled_linear("qkv_proj", self.qkv_proj, normalized)
 
         qkv = qkv_cpu.to(
             device=self.device,
@@ -1051,7 +1068,7 @@ class H3TransformerBlock(torch.nn.Module):
         # ATTENTION OUTPUT PROJECTION
         # ----------------------------------------------------
 
-        attention_cpu = self.out_proj(attention)
+        attention_cpu = self._profiled_linear("out_proj", self.out_proj, attention)
 
         attention_output = attention_cpu.to(
             device=self.device,
@@ -1144,7 +1161,7 @@ class H3TransformerBlock(torch.nn.Module):
                 last = min(first + mlp_chunk_rows, token_count)
                 normalized_part = normalized[first:last]
 
-                fc1_part = self.fc1(normalized_part).to(
+                fc1_part = self._profiled_linear("fc1_proj", self.fc1, normalized_part).to(
                     device=self.device,
                     dtype=torch.float32,
                 )
@@ -1166,7 +1183,7 @@ class H3TransformerBlock(torch.nn.Module):
                         token_tags[first:last],
                     )
 
-                mlp_output_part = self.fc2(mlp_hidden_part).to(
+                mlp_output_part = self._profiled_linear("fc2_proj", self.fc2, mlp_hidden_part).to(
                     device=self.device,
                     dtype=torch.float32,
                 )
@@ -1222,7 +1239,7 @@ class H3TransformerBlock(torch.nn.Module):
         # MLP FC1
         # ----------------------------------------------------
 
-        fc1_cpu = self.fc1(normalized)
+        fc1_cpu = self._profiled_linear("fc1_proj", self.fc1, normalized)
 
         fc1_output = fc1_cpu.to(
             device=self.device,
@@ -1266,7 +1283,7 @@ class H3TransformerBlock(torch.nn.Module):
         # MLP FC2
         # ----------------------------------------------------
 
-        fc2_cpu = self.fc2(mlp_hidden)
+        fc2_cpu = self._profiled_linear("fc2_proj", self.fc2, mlp_hidden)
 
         mlp_output = fc2_cpu.to(
             device=self.device,
