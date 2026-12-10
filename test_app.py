@@ -6,8 +6,10 @@ The selected sparse-attention budget is held constant for every sampling step.
 """
 from __future__ import annotations
 
+import contextlib
 import logging
 import math
+import sys
 import secrets
 import threading
 import time
@@ -40,8 +42,42 @@ _active_pipeline: H3Pipeline | None = None
 _state = {
     "state": "idle", "worker_active": False, "stage": "Ready",
     "completed": 0, "total": STEPS * 50, "elapsed_seconds": 0.0,
-    "result": None, "error": None,
+    "result": None, "error": None, "profile_summary": "",
 }
+
+
+class _ProfileCapture:
+    """Hide profiler lines from console and expose them in the test UI."""
+    def __init__(self, original):
+        self.original = original
+        self.pending = ""
+    def write(self, value):
+        self.pending += str(value)
+        while "\n" in self.pending:
+            line, self.pending = self.pending.split("\n", 1)
+            if "[H3 PROFILE]" in line:
+                with _lock:
+                    _state["profile_summary"] = (_state.get("profile_summary", "") + line + "\n")[-12000:]
+            else:
+                self.original.write(line + "\n")
+        return len(value)
+    def flush(self):
+        if self.pending:
+            if "[H3 PROFILE]" in self.pending:
+                with _lock:
+                    _state["profile_summary"] = (_state.get("profile_summary", "") + self.pending + "\n")[-12000:]
+            else:
+                self.original.write(self.pending)
+            self.pending = ""
+        self.original.flush()
+    @property
+    def encoding(self): return getattr(self.original, "encoding", "utf-8")
+    def isatty(self): return self.original.isatty()
+    def fileno(self): return self.original.fileno()
+
+def _generate_with_profile_capture(pipeline, **kwargs):
+    with contextlib.redirect_stdout(_ProfileCapture(sys.stdout)):
+        return pipeline.generate(**kwargs)
 
 
 PAGE = r"""<!doctype html>
@@ -113,6 +149,10 @@ video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:1
   <div class="meta"><span id="blocks">0 / 200 transformer blocks</span><span id="percent">0%</span></div>
   <div id="stage">Ready to run.</div>
  </section>
+ <section class="panel" style="margin-top:14px">
+  <div class="meta"><b>TRANSFORMER PROFILE</b><button id="copyProfile" disabled>COPY PROFILE</button></div>
+  <pre id="profileSummary" style="white-space:pre-wrap;overflow-wrap:anywhere;color:#b9c9dc;font:11px Consolas,monospace;margin:12px 0 0">Profile appears here after each step.</pre>
+ </section>
  <section class="panel" id="videoPanel" hidden><video id="video" controls playsinline></video></section>
 </div>
 </main>
@@ -123,6 +163,7 @@ function render(s){
  const active=!!s.worker_active||['queued','running','cancelling'].includes(s.state);
  $('state').textContent=(s.state||'idle').toUpperCase();$('elapsed').textContent=clock(s.elapsed_seconds);
  $('stage').textContent=s.error?'FAILED · '+s.error:(s.stage||'');
+ const profile=s.profile_summary||'';$('profileSummary').textContent=profile||'Profile appears here after each step.';$('copyProfile').disabled=!profile;
  const done=Number(s.completed)||0,total=Number(s.total)||200,pct=s.state==='completed'?100:Math.min(100,done/Math.max(1,total)*100);
  $('fill').style.width=pct+'%';$('percent').textContent=Math.round(pct)+'%';
  $('blocks').textContent=done+' / '+total+' transformer blocks';$('run').disabled=active;$('cancel').disabled=!active;
@@ -140,6 +181,7 @@ $('run').onclick=async()=>{
  try{const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:$('prompt').value,seed,budget,turboPath,turboStrength,mysticPath,mysticStrength})});const d=await r.json();if(!r.ok)throw Error(d.error||'Could not start test');await refresh();if(!poll)poll=setInterval(refresh,1000);}catch(e){$('stage').textContent='FAILED · '+e.message;}
 };
 $('cancel').onclick=async()=>{try{await fetch('/api/cancel',{method:'POST'});await refresh();}catch(e){}};
+$('copyProfile').onclick=async()=>{const value=$('profileSummary').textContent;if(value&&value!=='Profile appears here after each step.'){try{await navigator.clipboard.writeText(value);$('copyProfile').textContent='COPIED';setTimeout(()=>$('copyProfile').textContent='COPY PROFILE',1200);}catch(e){$('stage').textContent='Clipboard unavailable: '+e.message;}}};
 refresh();
 </script></body></html>""".replace("__VIDEO_VAE__", str(SETTINGS.video_vae_path)).replace("__AUDIO_VAE__", str(SETTINGS.audio_vae_path)).replace("__MODEL__", str(Q4_MODEL_PATH))
 
@@ -174,14 +216,14 @@ def _run_test(prompt: str, seed: int, budget: float, turbo_path: str,
             _active_pipeline = pipeline
             _state.update(state="running", stage="Checking Kitchen INT8 sparse backend",
                           completed=0, total=STEPS * 50, started=started,
-                          elapsed_seconds=0.0, result=None, error=None)
+                          elapsed_seconds=0.0, result=None, error=None, profile_summary="")
         pipeline.reset_cancel()
         preflight = smoke_test()
         if isinstance(preflight, dict) and preflight.get("passed") is False:
             raise RuntimeError("Kitchen INT8 sparse preflight failed.")
 
         on_stage("Loading Q4_K FL2VA checkpoint and encoding prompt")
-        result = pipeline.generate(
+        result = _generate_with_profile_capture(pipeline,
             prompt=prompt, width=WIDTH, height=HEIGHT, frames=FRAMES, fps=FPS,
             steps=STEPS, seed=actual_seed,
             video_shift=6.0 if turbo_path else 12.0, audio_shift=3.0,
