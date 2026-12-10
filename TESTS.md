@@ -138,3 +138,9 @@ For every run, record:
 7. Completion/errors and a brief quality note.
 
 Separate **proposed**, **running**, **completed**, **failed**, and **not tested**. Never infer a test result from code inspection alone.
+
+
+## FP16 projection matmul experiment — failed
+- Status: FAILED on GTX 1650; slower than FP32 and transformer block output raised `FloatingPointError: ... NaN or Inf` during the first step.
+- Action: reverted the FP16 projection-matmul implementation and restored the FP32 baseline.
+- Do not repeat this FP16 path. No remaining generation steps are needed for this experiment.
