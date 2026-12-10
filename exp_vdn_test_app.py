@@ -47,6 +47,21 @@ def _experimental_smoke_test():
 
 attention.sparse_video_attention = _experimental_attention
 test_app.smoke_test = _experimental_smoke_test
+
+_original_run_test = test_app._run_test
+
+
+def _run_test_with_experimental_report(*args, **kwargs):
+    _original_run_test(*args, **kwargs)
+    with test_app._lock:
+        report = test_app._state.get("result")
+        if isinstance(report, dict):
+            report.setdefault("attention", {})["backend"] = "EXP frame-aware INT8 sparse (local window + endpoint anchors + pooled top-k)"
+            report["attention"]["window_radius_latent_frames"] = WINDOW_RADIUS
+            report["attention"]["tokens_per_frame"] = TOKENS_PER_FRAME
+
+
+test_app._run_test = _run_test_with_experimental_report
 test_app.PAGE = test_app.PAGE.replace(
     "MiniMax H3 · Q4_K Fixed Sparse Test",
     "MiniMax H3 · EXPERIMENTAL Frame-Aware Sparse Test",
