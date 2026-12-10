@@ -106,6 +106,15 @@ Hypothesis: larger Q4_K projection row tiles (512 and 1024 versus the current CU
 - **Not yet runtime-tested.** Verify the first run completes, all 4 steps emit tile-stage lines, values are finite/non-negative, and output quality remains normal. Compare total runtime against the prior baseline because instrumentation adds overhead.
 - Keep the same 480×480, 39-frame, 4-step setup, same prompt/seed, same sparse budget and exact same LoRA paths/strengths as the last run. Do not change row tiles, sparse budget, or kernels during this diagnostic run.
 
+### FP16 projection matmul experiment — CODE PUSHED, AWAITING RUN
+
+- The next `test_app.py` run now selects FP16 for the four transformer GGUF projection matrix multiplications (QKV, attention output, FC1, FC2); all other paths remain unchanged.
+- GGUF Q4_K tiles are still decoded using the existing FP32 decoder, then cast to FP16 for the experimental matmul. Activations are cast once per projection. Projection outputs are converted back to FP32 immediately.
+- FP32 remains the default in the engine and production pipeline. Only the dedicated test app opts into FP16.
+- Row tile stays at the existing 2048 setting; sparse attention, budget, sampler, shape, and LoRA controls are unchanged.
+- This is a diagnostic experiment, not an assumed optimization. GTX 1650 may not accelerate FP16; compare the same seed/prompt/LoRAs/budget against the prior FP32 baseline. Check completion, output quality, memory, and per-step time.
+- No runtime result is claimed until tested on the user's machine.
+
 ### Further projection breakdown — NOT TESTED
 
 - Need separate timings for QKV, attention output, FC1, and FC2 projections, and ideally decode versus matmul time.
