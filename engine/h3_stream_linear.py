@@ -998,7 +998,7 @@ def decode_q4k(raw):
 
 @torch.inference_mode()
 def _decode_q4k_torch(raw, row_count, input_width, device):
-    """Vectorised Q4_K tile decode on the requested Torch device."""
+    """Decode compact Q4_K tiles directly on the requested Torch device."""
     if input_width % 256:
         raise ValueError(f"Q4_K input width is not block-aligned: {input_width}")
     count = row_count * (input_width // 256)
@@ -1006,39 +1006,26 @@ def _decode_q4k_torch(raw, row_count, input_width, device):
     expected = count * Q4K_BLOCK_BYTES
     if raw_array.size != expected:
         raise ValueError(f"Q4_K tile byte count mismatch: {raw_array.size} != {expected}")
-
     packed = torch.from_numpy(raw_array.copy()).to(device=device)
     blocks = packed.view(count, Q4K_BLOCK_BYTES)
     factors = blocks[:, :4].contiguous().view(torch.float16).to(torch.float32)
-    d = factors[:, 0:1]
-    dmin = factors[:, 1:2]
+    d, dmin = factors[:, 0:1], factors[:, 1:2]
     scales = blocks[:, 4:16].to(torch.int32)
-    quants = blocks[:, 16:144].to(torch.int32).reshape(count, 4, 32)
-
-    # Keep the GGML order: low/high nibbles for each 32-byte group.
-    q_values = torch.stack(
-        (quants & 15, quants >> 4),
-        dim=2,
-    ).reshape(count, 8, 32).to(torch.float32)
-
-    scale_low = scales[:, :4] & 63
-    minimum_low = scales[:, 4:8] & 63
-    scale_high = (
-        (scales[:, 8:12] & 15)
-        | ((scales[:, :4] >> 6) << 4)
-    )
-    minimum_high = (
-        (scales[:, 8:12] >> 4)
-        | ((scales[:, 4:8] >> 6) << 4)
-    )
-    scale_values = torch.cat((scale_low, scale_high), dim=1).to(torch.float32)
-    minimum_values = torch.cat((minimum_low, minimum_high), dim=1).to(torch.float32)
-
-    decoded = (
-        (d * scale_values).unsqueeze(-1) * q_values
-        - (dmin * minimum_values).unsqueeze(-1)
-    )
-    return decoded.reshape(row_count, input_width)
+    quants = blocks[:, 16:144].to(torch.int32)
+    parts = []
+    for group in range(4):
+        for half in range(2):
+            index = group * 2 + half
+            if index < 4:
+                scale = scales[:, index] & 63
+                minimum = scales[:, index + 4] & 63
+            else:
+                scale = (scales[:, index + 4] & 15) | ((scales[:, index - 4] >> 6) << 4)
+                minimum = (scales[:, index + 4] >> 4) | ((scales[:, index] >> 6) << 4)
+            q = quants[:, group * 32:(group + 1) * 32]
+            qv = (q & 15) if half == 0 else (q >> 4)
+            parts.append((d * scale[:, None].float()) * qv.float() - (dmin * minimum[:, None].float()))
+    return torch.cat(parts, dim=1).reshape(row_count, input_width)
 
 
 def test_q4k_decoder():
