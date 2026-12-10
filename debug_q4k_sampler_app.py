@@ -6,6 +6,7 @@ Uses the existing H3Pipeline; no alternate engine or test/report files.
 """
 from __future__ import annotations
 
+import math
 import threading
 import time
 from pathlib import Path
@@ -70,7 +71,7 @@ button.cancel{background:#42232d;color:#ffb3c0;border:1px solid #77404e}
 #stage{font-weight:750;color:#dce8f8;margin-top:14px}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1119;border:1px solid #29394c;border-radius:9px;padding:13px;color:#c8d7e9;font:11px/1.55 Consolas,monospace;max-height:420px;overflow:auto}
 textarea{width:100%;min-height:82px;resize:vertical;background:#0b1119;border:1px solid #344255;border-radius:8px;color:#e8edf5;padding:10px;font:13px/1.5 Segoe UI,Arial}
-.controls{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}.control label{display:block;color:#91a0b4;font-size:10px;font-weight:800;letter-spacing:1px;margin-bottom:6px}.control input{width:100%;background:#0b1119;border:1px solid #344255;border-radius:8px;color:#e8edf5;padding:11px;font:15px Segoe UI,Arial}
+.controls{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}.control label{display:block;color:#91a0b4;font-size:10px;font-weight:800;letter-spacing:1px;margin-bottom:6px}.control input{width:100%;background:#0b1119;border:1px solid #344255;border-radius:8px;color:#e8edf5;padding:11px;font:15px Segoe UI,Arial}.control.full{grid-column:1/-1}.result-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}.result-head button{padding:8px 12px;font-size:11px}
 video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:12px}
 @media(max-width:600px){.grid{grid-template-columns:repeat(2,1fr)}.actions{flex-direction:column}}
 </style></head>
@@ -91,6 +92,11 @@ video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:1
   <div class="control"><label for="steps">SAMPLING STEPS</label><input id="steps" type="number" min="1" step="1" value="1"></div>
  </div>
  <p class="sub" id="duration" style="margin:8px 0 0">39 frames · 1.63 seconds at 24 FPS</p>
+ <div class="controls">
+  <div class="control full"><label for="turboPath">FL2VA TURBO LoRA PATH · OPTIONAL</label><input id="turboPath" type="text" placeholder="Full path to the FL2VA Turbo .safetensors file"></div>
+  <div class="control"><label for="turboStrength">TURBO STRENGTH</label><input id="turboStrength" type="number" min="0" step="0.05" value="1"></div>
+ </div>
+ <p class="sub" style="margin:8px 0 0">Leave the path empty to run without Turbo. Use the FL2VA Turbo file, not the REF2VA-specific Turbo adapter.</p>
  <p class="sub" style="margin:15px 0 7px">PROMPT</p>
  <textarea id="prompt">A cinematic close-up of a musician playing piano in a warmly lit room, natural performance and synchronized sound.</textarea>
  <div class="actions">
@@ -105,7 +111,7 @@ video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:1
  <div id="stage">Ready to run.</div>
 </section>
 <section class="panel">
- <b>TEST RESULT</b>
+ <div class="result-head"><b>TEST RESULT</b><button type="button" id="copyResult">COPY JSON</button></div>
  <pre id="report">No test run yet.</pre>
  <video id="video" controls playsinline hidden></video>
 </section>
@@ -138,22 +144,24 @@ async function refresh(){
 function updateDuration(){const f=Math.max(0,Number($('frames').value)||0);$('duration').textContent=f+' frames · '+(f/24).toFixed(2)+' seconds at 24 FPS';}
 $('frames').addEventListener('input',updateDuration);updateDuration();
 $('run').onclick=async()=>{
- const frames=Number($('frames').value),steps=Number($('steps').value);
+ const frames=Number($('frames').value),steps=Number($('steps').value),turboStrength=Number($('turboStrength').value),turboPath=$('turboPath').value.trim();
  if(!Number.isInteger(frames)||frames<1){$('report').textContent='Enter a whole frame count greater than 0.';return;}
  if(!Number.isInteger(steps)||steps<1){$('report').textContent='Enter a whole step count greater than 0.';return;}
+ if(!Number.isFinite(turboStrength)||turboStrength<0){$('report').textContent='Turbo strength must be a non-negative number.';return;}
  $('report').textContent='Starting Q4_K test…';$('video').hidden=true;$('video').removeAttribute('src');$('video').load();
  try{
-  const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:$('prompt').value,frames,steps})});
+  const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:$('prompt').value,frames,steps,turbo_lora_path:turboPath,turbo_lora_strength:turboStrength})});
   const d=await r.json();if(!r.ok)throw Error(d.error||'Could not start test');
   await refresh();if(!poll)poll=setInterval(refresh,1000);
  }catch(e){$('report').textContent='FAILED\n'+e.message;}
 };
 $('cancel').onclick=async()=>{try{await fetch('/api/cancel',{method:'POST'});await refresh();}catch(e){}};
-refresh();setInterval(()=>{if(!poll)refresh();},3000);
+refresh();
+$('copyResult').onclick=async()=>{const value=$('report').textContent;try{await navigator.clipboard.writeText(value);$('copyResult').textContent='COPIED';setTimeout(()=>{$('copyResult').textContent='COPY JSON';},1200);}catch(e){const range=document.createRange();range.selectNodeContents($('report'));const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);$('report').focus();}};
 </script></body></html>"""
 
 
-def _run_test(prompt: str, frames: int, steps: int) -> None:
+def _run_test(prompt: str, frames: int, steps: int, turbo_lora_path: str, turbo_lora_strength: float) -> None:
     global _active_pipeline
     started = time.perf_counter()
     pipeline = None
@@ -210,7 +218,11 @@ def _run_test(prompt: str, frames: int, steps: int) -> None:
             fps=TEST_FPS,
             steps=steps,
             seed=TEST_SEED,
+            video_shift=6.0 if turbo_lora_path else 12.0,
+            audio_shift=3.0,
             sampler=TEST_SAMPLER,
+            lora_path=turbo_lora_path or None,
+            lora_strength=turbo_lora_strength,
             sparse_video_budget=0.30,
             use_triton_attention=False,
             trim_working_set=True,
@@ -232,9 +244,12 @@ def _run_test(prompt: str, frames: int, steps: int) -> None:
                 "fps": TEST_FPS,
                 "steps": steps,
                 "sampler": TEST_SAMPLER,
+                "video_shift": 6.0 if turbo_lora_path else 12.0,
+                "audio_shift": 3.0,
                 "seed": TEST_SEED,
             },
             "attention": "Kitchen INT8 sparse 64Q x 32KV · 30%",
+            "turbo_lora": result.get("lora"),
             "sampler_seconds": result.get("elapsed_seconds"),
             "wall_seconds": round(wall_seconds, 2),
             "stream_memory": result.get("stream_memory"),
@@ -245,7 +260,7 @@ def _run_test(prompt: str, frames: int, steps: int) -> None:
         with _lock:
             _state.update(
                 state="completed",
-                stage="Q4_K one-step generation completed",
+                stage=f"Q4_K {steps}-step generation completed",
                 completed=50,
                 total=50,
                 elapsed_seconds=wall_seconds,
@@ -299,6 +314,15 @@ def run_test():
         return jsonify({"error": "Frames and steps must be whole numbers."}), 400
     if frames < 1 or steps < 1:
         return jsonify({"error": "Frames and steps must both be greater than 0."}), 400
+    turbo_lora_path = str(data.get("turbo_lora_path", "")).strip()
+    try:
+        turbo_lora_strength = float(data.get("turbo_lora_strength", 1.0))
+    except (TypeError, ValueError, OverflowError):
+        return jsonify({"error": "Turbo LoRA strength must be numeric."}), 400
+    if not math.isfinite(turbo_lora_strength) or turbo_lora_strength < 0:
+        return jsonify({"error": "Turbo LoRA strength must be finite and nonnegative."}), 400
+    if turbo_lora_path and not Path(turbo_lora_path).expanduser().is_file():
+        return jsonify({"error": f"FL2VA Turbo LoRA not found: {turbo_lora_path}"}), 400
     with _lock:
         _state.update(
             state="queued",
@@ -312,7 +336,7 @@ def run_test():
         )
     threading.Thread(
         target=_run_test,
-        args=(prompt, frames, steps),
+        args=(prompt, frames, steps, turbo_lora_path, turbo_lora_strength),
         daemon=True,
         name="h3-q4k-sampler-test",
     ).start()
