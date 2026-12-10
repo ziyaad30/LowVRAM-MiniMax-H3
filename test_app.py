@@ -19,6 +19,7 @@ from flask import Flask, jsonify, render_template_string, request, send_file
 
 from management.settings import SETTINGS
 from engine.pipeline import H3Pipeline
+from engine.h3_engine import CUDA_ROW_TILE_OPTIONS, DEFAULT_CUDA_ROW_TILE
 from engine.h3_sparse_native.attention import smoke_test
 
 
@@ -138,6 +139,11 @@ video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:1
    <option value="1.00">Dense (100%)</option>
   </select></div>
  </div>
+ <label for="cudaRowTile">CUDA PROJECTION ROW TILE</label>
+ <select id="cudaRowTile">
+  <option value="128">128</option><option value="256" selected>256 · Default</option>
+  <option value="512">512</option><option value="1024">1024</option>
+ </select>
  <label for="turboPath">FL2VA TURBO LoRA PATH · OPTIONAL</label>
  <input id="turboPath" type="text" placeholder="Full path to FL2VA Turbo .safetensors">
  <div class="row"><div><label for="turboStrength">TURBO STRENGTH</label><input id="turboStrength" type="number" min="0" step="0.05" value="1"></div><div></div></div>
@@ -181,13 +187,15 @@ function render(s){
 async function refresh(){try{const r=await fetch('/api/state',{cache:'no-store'});const s=await r.json();render(s);if(!s.worker_active&&!['queued','running','cancelling'].includes(s.state)&&poll){clearInterval(poll);poll=null;}}catch(e){$('stage').textContent='Status connection lost: '+e.message;}}
 $('run').onclick=async()=>{
  const seed=Number($('seed').value),budget=Number($('budget').value);
+ const cudaRowTile=Number($('cudaRowTile').value);
  const turboPath=$('turboPath').value.trim(),mysticPath=$('mysticPath').value.trim();
  const turboStrength=Number($('turboStrength').value),mysticStrength=Number($('mysticStrength').value);
  if(!Number.isInteger(seed)||seed< -1){$('stage').textContent='Seed must be -1 or a non-negative whole number.';return;}
  if(![0.15,0.20,0.25,0.30,0.40,0.50,1].includes(budget))return;
+ if(![128,256,512,1024].includes(cudaRowTile)){ $('stage').textContent='Select a supported CUDA row tile.';return; }
  if(!Number.isFinite(turboStrength)||turboStrength<0||!Number.isFinite(mysticStrength)||mysticStrength<0){$('stage').textContent='LoRA strengths must be non-negative numbers.';return;}
  $('videoPanel').hidden=true;$('video').removeAttribute('src');$('video').load();
- try{const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:$('prompt').value,seed,budget,turboPath,turboStrength,mysticPath,mysticStrength})});const d=await r.json();if(!r.ok)throw Error(d.error||'Could not start test');await refresh();if(!poll)poll=setInterval(refresh,1000);}catch(e){$('stage').textContent='FAILED · '+e.message;}
+ try{const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:$('prompt').value,seed,budget,cudaRowTile,turboPath,turboStrength,mysticPath,mysticStrength})});const d=await r.json();if(!r.ok)throw Error(d.error||'Could not start test');await refresh();if(!poll)poll=setInterval(refresh,1000);}catch(e){$('stage').textContent='FAILED · '+e.message;}
 };
 $('cancel').onclick=async()=>{try{await fetch('/api/cancel',{method:'POST'});await refresh();}catch(e){}};
 $('copyProfile').onclick=async()=>{const value=[$('profileSummary').textContent,$('profileDetailSummary').textContent].filter(v=>v&&!v.startsWith('Profile appears')&&!v.startsWith('Projection timings appear')).join('\n\n');if(value){try{await navigator.clipboard.writeText(value);$('copyProfile').textContent='COPIED';setTimeout(()=>$('copyProfile').textContent='COPY PROFILE',1200);}catch(e){$('stage').textContent='Clipboard unavailable: '+e.message;}}};
@@ -195,8 +203,9 @@ refresh();
 </script></body></html>""".replace("__VIDEO_VAE__", str(SETTINGS.video_vae_path)).replace("__AUDIO_VAE__", str(SETTINGS.audio_vae_path)).replace("__MODEL__", str(Q4_MODEL_PATH))
 
 
-def _run_test(prompt: str, seed: int, budget: float, turbo_path: str,
-              turbo_strength: float, mystic_path: str, mystic_strength: float) -> None:
+def _run_test(prompt: str, seed: int, budget: float, cuda_row_tile: int,
+              turbo_path: str, turbo_strength: float,
+              mystic_path: str, mystic_strength: float) -> None:
     global _active_pipeline
     started = time.perf_counter()
     pipeline = None
@@ -240,7 +249,7 @@ def _run_test(prompt: str, seed: int, budget: float, turbo_path: str,
             lora_strength=turbo_strength, mystic_lora_path=mystic_path or None,
             mystic_lora_strength=mystic_strength,
             sparse_video_budget=budget, sparse_video_budget_fixed=True,
-            profile_transformer=True,
+            profile_transformer=True, cuda_row_tile=cuda_row_tile,
             use_triton_attention=False, trim_working_set=True,
             trim_interval_blocks=10, keep_hidden_on_cuda=False,
             progress_callback=on_progress, stage_callback=on_stage,
@@ -253,6 +262,7 @@ def _run_test(prompt: str, seed: int, budget: float, turbo_path: str,
             "test": {"mode": "T2V", "pipeline": "FL2VA", "width": WIDTH,
                      "height": HEIGHT, "frames": FRAMES, "fps": FPS,
                      "steps": STEPS, "sampler": SAMPLER, "seed": actual_seed},
+            "cuda_row_tile": cuda_row_tile,
             "attention": {"backend": "Kitchen INT8 64Q x 32KV",
                           "budget_fixed_all_steps": budget,
                           "step_budgets": [budget] * STEPS},
@@ -310,6 +320,10 @@ def api_run():
         if isinstance(raw_seed, bool) or float(raw_seed) != seed:
             raise ValueError("Seed must be a whole number.")
         budget = float(data.get("budget", 0.15))
+        raw_cuda_row_tile = data.get("cudaRowTile", DEFAULT_CUDA_ROW_TILE)
+        cuda_row_tile = int(raw_cuda_row_tile)
+        if isinstance(raw_cuda_row_tile, bool) or float(raw_cuda_row_tile) != cuda_row_tile:
+            raise ValueError("CUDA row tile must be a whole number.")
         turbo_strength = float(data.get("turboStrength", 1.0))
         mystic_strength = float(data.get("mysticStrength", 0.9))
     except (TypeError, ValueError, OverflowError):
@@ -318,6 +332,8 @@ def api_run():
         return jsonify({"error": "Seed must be -1 or a non-negative whole number."}), 400
     if budget not in BUDGETS:
         return jsonify({"error": "Unsupported fixed sparse-attention budget."}), 400
+    if cuda_row_tile not in CUDA_ROW_TILE_OPTIONS:
+        return jsonify({"error": f"CUDA row tile must be one of {CUDA_ROW_TILE_OPTIONS}."}), 400
     if not math.isfinite(turbo_strength) or turbo_strength < 0 or not math.isfinite(mystic_strength) or mystic_strength < 0:
         return jsonify({"error": "LoRA strengths must be finite and non-negative."}), 400
     turbo_path = str(data.get("turboPath", "")).strip()
@@ -333,7 +349,7 @@ def api_run():
                       elapsed_seconds=0.0, result=None, error=None)
     try:
         threading.Thread(target=_run_test,
-                         args=(prompt, seed, budget, turbo_path, turbo_strength,
+                         args=(prompt, seed, budget, cuda_row_tile, turbo_path, turbo_strength,
                                mystic_path, mystic_strength),
                          daemon=True, name="h3-fixed-sparse-test").start()
     except Exception:
