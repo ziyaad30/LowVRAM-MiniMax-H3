@@ -1296,6 +1296,13 @@ def sample(
 
         require(bool(torch.isfinite(video_latent).all().item()), f"Video latent became non-finite at step {index + 1}")
         require(bool(torch.isfinite(audio_latent).all().item()), f"Audio latent became non-finite at step {index + 1}")
+        if getattr(engine, "profile_transformer", False):
+            torch.cuda.synchronize()
+            print(
+                f"[H3 PROFILE] Step {index + 1}/{steps} total_forward_and_update="
+                f"{time.perf_counter() - step_clock:.2f}s",
+                flush=True,
+            )
         if print_tensor_stats:
             print_stats("Updated video latent", video_latent)
             print_stats("Updated audio latent", audio_latent)
