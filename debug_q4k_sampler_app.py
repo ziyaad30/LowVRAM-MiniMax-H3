@@ -90,6 +90,9 @@ video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:1
   <div class="metric"><span>SEED</span><b id="seedDisplay">42</b></div>
   <div class="metric"><span>ATTENTION</span><b>30% sparse</b></div>
  </div>
+ <div class="controls" id="imageControls"><div class="control full"><label for="imageInput">FIRST FRAME IMAGE · I2V</label><input id="imageInput" type="file" accept="image/png,image/jpeg,image/webp"></div><div class="control full"><div class="image-thumb" id="imageThumb" hidden><img id="imagePreview" alt="Selected first frame preview"><button class="remove-image" id="removeImage" type="button" aria-label="Remove selected image" title="Remove image">×</button></div></div></div>
+ <p class="sub" style="margin:15px 0 7px">PROMPT</p>
+ <textarea id="prompt">A cinematic close-up of a musician playing piano in a warmly lit room, natural performance and synchronized sound.</textarea>
  <div class="controls">
    <div class="control"><label for="width">WIDTH</label><input id="width" type="number" min="32" step="32" value="480"></div>
   <div class="control"><label for="height">HEIGHT</label><input id="height" type="number" min="32" step="32" value="480"></div>
@@ -107,9 +110,6 @@ video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:1
   <div class="control full"><label for="mysticPath">MYSTIC-V5 LoRA PATH · OPTIONAL</label><input id="mysticPath" type="text" placeholder="Full path to the Mystic-V5 .safetensors file"></div>
   <div class="control"><label for="mysticStrength">MYSTIC-V5 STRENGTH</label><input id="mysticStrength" type="number" min="0" step="0.05" value="0.9"></div>
  </div>
- <div class="controls" id="imageControls"><div class="control full"><label for="imageInput">FIRST FRAME IMAGE · I2V</label><input id="imageInput" type="file" accept="image/png,image/jpeg,image/webp"></div><div class="control full"><div class="image-thumb" id="imageThumb" hidden><img id="imagePreview" alt="Selected first frame preview"><button class="remove-image" id="removeImage" type="button" aria-label="Remove selected image" title="Remove image">×</button></div></div></div>
- <p class="sub" style="margin:15px 0 7px">PROMPT</p>
- <textarea id="prompt">A cinematic close-up of a musician playing piano in a warmly lit room, natural performance and synchronized sound.</textarea>
  <div class="actions">
   <button id="run">RUN Q4_K TEST</button>
   <button class="cancel" id="cancel" disabled>CANCEL</button>
