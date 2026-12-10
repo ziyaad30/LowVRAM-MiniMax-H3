@@ -1,0 +1,75 @@
+# H3 Test & Experiment Log
+
+Branch: `prototype/kitchen-sparse-studio`  
+Repository: `ziyaad30/LowVRAM-MiniMax-H3`
+
+This file is the running record of experiments, measured results, code changes, and tests that have **not** been run. Update it when a test is prepared, started, completed, or invalidated. Never mark a proposed experiment as tested.
+
+## Test environment
+
+- GPU: NVIDIA GeForce GTX 1650, 4 GB VRAM (SM75)
+- System RAM: 16 GB
+- Python 3.12.12 / PyTorch 2.9.0+cu126 / Triton 3.2.0
+- Checkpoint under test: MiniMax-H3 Q4_K
+- Main experiment app: `test_app.py` (port 7874)
+- Working generation app: `debug_q4k_sampler_app.py` (port 7873); keep untouched during profiling experiments.
+
+## Confirmed baseline
+
+**Configuration:** T2V / FL2VA, 480×480, 39 frames, 24 FPS, 4 Euler steps, Q4_K, Kitchen INT8 sparse attention, fixed budget 30% for all steps. Transformer profiling enabled.
+
+| Step | Attention | MLP | Block forward |
+|---|---:|---:|---:|
+| 1 | 48.19 s | 51.34 s | 105.10 s |
+| 2 | 48.32 s | 51.78 s | 105.42 s |
+| 3 | 48.95 s | 51.60 s | 106.02 s |
+| 4 | 48.17 s | 51.50 s | 105.02 s |
+| **Average** | **48.41 s** | **51.56 s** | **105.39 s** |
+
+Other reported averages: LoRA loading about 3.09 s per step; block staging and offload negligible. Attention and MLP together account for nearly all measured block-forward time.
+
+**Important profiling scope:** the current `attention` timer is a broad attention-branch timer. It includes QKV projection, normalization/RoPE, Kitchen attention, output projection, and residual work. The `mlp` timer includes FC1, SwiGLU, FC2, and residual work. These are not isolated kernel timings.
+
+## Completed code changes
+
+- **2026-12-10 — Commit `1014fda1797579c46d25f6e9bd751f452d86832f`:** updated `test_app.py` to capture `[H3 PROFILE]` output, show it in the UI during the run, and provide a Copy Profile button. Profiler lines are filtered from stdout. Verified by fetching the committed file from GitHub.
+- **2026-12-10 — Commit `5dbaffd16b421ebece16620a8186118487a226ea`:** silenced frequent Werkzeug access/polling lines in the test app console.
+- **2026-12-10 — Commit `1b341cf9bfa11bf647734f885bee25b7b267a0ed`:** enabled `profile_transformer=True` in `test_app.py`.
+- **2026-12-10 — Commit `29e23fe68ab6a5339acf3e3c1dfe056e5b9fa6f2`:** removed the profiling flag from `debug_q4k_sampler_app.py`; the working generation app must remain free of test-only profiling changes.
+
+## Experiments not yet run
+
+### Projection row-tile sweep — proposed, NOT TESTED
+
+Hypothesis: larger Q4_K projection row tiles (512 and 1024 versus the current CUDA minimum/default of 256) might reduce per-tile loop and launch overhead.
+
+- Status: **Not tested. No performance or compatibility claim.**
+- User has explicitly raised doubts that 512/1024 will work on the GTX 1650 4 GB card.
+- Risk: larger decoded FP32 weight tiles increase temporary VRAM use and may OOM or reduce performance.
+- Do not assume these settings are viable. First measure the actual projection tile allocation/peak VRAM and add a safe, reversible test control. Keep 256 as the baseline and preserve an easy rollback.
+- Compare the same prompt, seed, dimensions, frame count, steps, LoRAs, and sparse budget. Record wall time, per-step transformer time, peak VRAM, peak system RAM, and whether output completes.
+- Test one tile size at a time; do not combine it with attention/MLP kernel changes.
+
+### Isolated projection profiling — NOT TESTED
+
+- Need separate timings for QKV, attention output, FC1, and FC2 projections, and ideally decode versus matmul time.
+- Current broad branch timers do not isolate these costs.
+- No code change or benchmark has yet established that row-tile overhead is a material bottleneck.
+
+### Attention kernel investigation — NOT TESTED
+
+- Kitchen INT8 attention is enabled for the sparse test.
+- No new attention-kernel optimisation has been implemented or benchmarked in this log.
+
+## Rules for recording results
+
+For every run, record:
+1. Commit tested and exact configuration (including both LoRAs and strengths).
+2. Prompt/seed or a stable prompt identifier.
+3. Sparse budget and whether it was fixed across steps.
+4. Per-step attention, MLP, and total transformer timings.
+5. Total sampler and wall-clock time.
+6. Peak CUDA VRAM and peak system RAM, if available.
+7. Completion/errors and a brief quality note.
+
+Separate **proposed**, **running**, **completed**, **failed**, and **not tested**. Never infer a test result from code inspection alone.
