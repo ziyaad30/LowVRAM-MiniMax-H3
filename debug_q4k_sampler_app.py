@@ -80,7 +80,7 @@ video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:1
 </style></head>
 <body><main>
 <h1>MiniMax H3 · Q4_K FL2VA</h1>
-<div class="sub">T2V + I2V · streamed Q4_K weights · Kitchen INT8 sparse attention</div>
+<div class="sub">T2V + FL2VA first/last-frame conditioning · streamed Q4_K weights · Kitchen INT8 sparse attention</div>
 <section class="panel settings-panel">
  <div class="grid">
   <div class="metric"><span>MODEL</span><b>Q4_K</b></div>
@@ -90,7 +90,12 @@ video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:1
   <div class="metric"><span>SEED</span><b id="seedDisplay">42</b></div>
   <div class="metric"><span>ATTENTION</span><b id="attentionDisplay">30% sparse</b></div>
  </div>
- <div class="controls" id="imageControls"><div class="control full"><label for="imageInput">FIRST FRAME IMAGE · I2V</label><input id="imageInput" type="file" accept="image/png,image/jpeg,image/webp"></div><div class="control full"><div class="image-thumb" id="imageThumb" hidden><img id="imagePreview" alt="Selected first frame preview"><button class="remove-image" id="removeImage" type="button" aria-label="Remove selected image" title="Remove image">×</button></div></div></div>
+ <div class="controls" id="imageControls">
+  <div class="control full"><label for="imageInput">FIRST FRAME IMAGE · OPTIONAL</label><input id="imageInput" type="file" accept="image/png,image/jpeg,image/webp"></div>
+  <div class="control full"><div class="image-thumb" id="imageThumb" hidden><img id="imagePreview" alt="Selected first frame preview"><button class="remove-image" id="removeImage" type="button" aria-label="Remove first frame image" title="Remove first frame image">×</button></div></div>
+  <div class="control full"><label for="lastImageInput">LAST FRAME IMAGE · OPTIONAL</label><input id="lastImageInput" type="file" accept="image/png,image/jpeg,image/webp"></div>
+  <div class="control full"><div class="image-thumb" id="lastImageThumb" hidden><img id="lastImagePreview" alt="Selected last frame preview"><button class="remove-image" id="removeLastImage" type="button" aria-label="Remove last frame image" title="Remove last frame image">×</button></div></div>
+ </div>
  <p class="sub" style="margin:15px 0 7px">PROMPT</p>
  <textarea id="prompt">A cinematic close-up of a musician playing piano in a warmly lit room, natural performance and synchronized sound.</textarea>
  <div class="controls">
@@ -137,11 +142,12 @@ video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:1
 const $=id=>document.getElementById(id);
 let poll=null;
 let rememberedImageData=null;
+let rememberedLastImageData=null;
 const storageKey="lowvram_minimax_h3_q4k_sampler_v1";
 const fixedSparseDefaultKey="lowvram_minimax_h3_fixed_sparse_default_v1";
 const inputIds=["width","height","frames","steps","seed","sparseBudget","videoShift","audioShift","turboPath","turboStrength","mysticPath","mysticStrength","prompt"];
-function persistInputs(){const values={};for(const id of inputIds)values[id]=$(id).value;values.imageData=rememberedImageData;try{localStorage.setItem(storageKey,JSON.stringify(values));}catch(e){$("stage").textContent="Settings saved; selected image is too large for browser storage.";}}
-function restoreInputs(){try{const v=JSON.parse(localStorage.getItem(storageKey)||"{}");for(const id of inputIds)if(v[id]!==undefined)$(id).value=v[id];if(localStorage.getItem(fixedSparseDefaultKey)!=="1"){$("sparseBudget").value="0.30";localStorage.setItem(fixedSparseDefaultKey,"1");}rememberedImageData=v.imageData||null;if(rememberedImageData){$("imagePreview").src=rememberedImageData;$("imageThumb").hidden=false;}}catch(e){localStorage.removeItem(storageKey);}}
+function persistInputs(){const values={};for(const id of inputIds)values[id]=$(id).value;values.imageData=rememberedImageData;values.lastImageData=rememberedLastImageData;try{localStorage.setItem(storageKey,JSON.stringify(values));}catch(e){$("stage").textContent="Settings saved; selected image is too large for browser storage.";}}
+function restoreInputs(){try{const v=JSON.parse(localStorage.getItem(storageKey)||"{}");for(const id of inputIds)if(v[id]!==undefined)$(id).value=v[id];if(localStorage.getItem(fixedSparseDefaultKey)!=="1"){$("sparseBudget").value="0.30";localStorage.setItem(fixedSparseDefaultKey,"1");}rememberedImageData=v.imageData||null;rememberedLastImageData=v.lastImageData||null;if(rememberedImageData){$("imagePreview").src=rememberedImageData;$("imageThumb").hidden=false;}if(rememberedLastImageData){$("lastImagePreview").src=rememberedLastImageData;$("lastImageThumb").hidden=false;}}catch(e){localStorage.removeItem(storageKey);}}
 const clock=s=>{s=Math.max(0,Math.floor(Number(s)||0));return [Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(v=>String(v).padStart(2,'0')).join(':')};
 function render(s){
  const active=!!s.worker_active||['queued','running','cancelling'].includes(s.state);
@@ -170,14 +176,31 @@ function updateResolution(){$('resolution').textContent=($('width').value||'—'
 function updateSeed(){$('seedDisplay').textContent=$('seed').value==='-1'?'Random':($('seed').value||'—');}
 function updateAttention(){$('attentionDisplay').textContent=$('sparseBudget').value==='1'?'Fixed · Dense (100%)':'Fixed · '+(Number($('sparseBudget').value)*100)+'% sparse';}
 inputIds.forEach(id=>$(id).addEventListener('input',persistInputs));
-$('removeImage').addEventListener('click',()=>{rememberedImageData=null;$('imageInput').value='';$('imagePreview').removeAttribute('src');$('imageThumb').hidden=true;persistInputs();});
-$('imageInput').addEventListener('change',async()=>{const file=$('imageInput').files[0];if(!file){rememberedImageData=null;$('imageThumb').hidden=true;$('imagePreview').removeAttribute('src');persistInputs();return;}try{if(file.size<=1200000){const reader=new FileReader();reader.onload=()=>{rememberedImageData=String(reader.result);$('imagePreview').src=rememberedImageData;$('imageThumb').hidden=false;persistInputs();};reader.readAsDataURL(file);}else{const bitmap=await createImageBitmap(file);const scale=Math.min(1,1600/Math.max(bitmap.width,bitmap.height));const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();rememberedImageData=canvas.toDataURL('image/webp',0.82);$('imagePreview').src=rememberedImageData;$('imageThumb').hidden=false;persistInputs();}}catch(e){$('report').textContent='Could not load the selected image: '+e.message;}});
+function clearSelectedImage(which){
+ const first=which==='first',input=$(first?'imageInput':'lastImageInput'),preview=$(first?'imagePreview':'lastImagePreview'),thumb=$(first?'imageThumb':'lastImageThumb');
+ if(first)rememberedImageData=null;else rememberedLastImageData=null;
+ input.value='';preview.removeAttribute('src');thumb.hidden=true;persistInputs();
+}
+async function loadSelectedImage(file,which){
+ const first=which==='first',preview=$(first?'imagePreview':'lastImagePreview'),thumb=$(first?'imageThumb':'lastImageThumb');
+ if(!file){clearSelectedImage(which);return;}
+ try{
+  let data;
+  if(file.size<=1200000){data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(new Error('Image file could not be read.'));reader.readAsDataURL(file);});}
+  else{const bitmap=await createImageBitmap(file);try{const scale=Math.min(1,1600/Math.max(bitmap.width,bitmap.height));const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);data=canvas.toDataURL('image/webp',0.82);}finally{bitmap.close();}}
+  if(first)rememberedImageData=data;else rememberedLastImageData=data;
+  preview.src=data;thumb.hidden=false;persistInputs();
+ }catch(e){$('report').textContent='Could not load the selected image: '+e.message;}
+}
+$('removeImage').addEventListener('click',()=>clearSelectedImage('first'));
+$('removeLastImage').addEventListener('click',()=>clearSelectedImage('last'));
+$('imageInput').addEventListener('change',()=>loadSelectedImage($('imageInput').files[0],'first'));
+$('lastImageInput').addEventListener('change',()=>loadSelectedImage($('lastImageInput').files[0],'last'));
 restoreInputs();$('frames').addEventListener('input',updateDuration);$('width').addEventListener('input',updateResolution);$('height').addEventListener('input',updateResolution);$('seed').addEventListener('input',updateSeed);updateDuration();updateResolution();updateSeed();updateAttention();
 $('sparseBudget').addEventListener('change',updateAttention);
 $('run').onclick=async()=>{
- const imageData=rememberedImageData,mode=imageData?'I2V':'T2V';
+ const imageData=rememberedImageData,lastImageData=rememberedLastImageData,mode=(imageData||lastImageData)?'FL2VA':'T2V';
  const width=Number($('width').value),height=Number($('height').value),frames=Number($('frames').value),steps=Number($('steps').value),seed=Number($('seed').value),sparseBudget=Number($('sparseBudget').value),videoShift=Number($('videoShift').value),audioShift=Number($('audioShift').value),turboStrength=Number($('turboStrength').value),turboPath=$('turboPath').value.trim(),mysticStrength=Number($('mysticStrength').value),mysticPath=$('mysticPath').value.trim();
- if(mode==='I2V'&&!imageData){$('report').textContent='Choose a first-frame image for I2V.';return;}
  persistInputs();
  if(!Number.isInteger(width)||width<32||width%32!==0||!Number.isInteger(height)||height<32||height%32!==0){$('report').textContent='Width and height must be whole numbers and multiples of 32 (minimum 32).';return;}
  if(!Number.isInteger(seed)||seed< -1){$('report').textContent='Seed must be -1 (random) or a whole number greater than or equal to 0.';return;}
@@ -189,7 +212,7 @@ $('run').onclick=async()=>{
  if(!Number.isFinite(mysticStrength)||mysticStrength<0){$('report').textContent='Mystic-V5 strength must be a non-negative number.';return;}
  $('report').textContent='';$('videoPanel').hidden=true;$('video').removeAttribute('src');$('video').load();
  try{
-  const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode,image_data_url:mode==='I2V'?imageData:null,prompt:$('prompt').value,width,height,frames,steps,seed,video_shift:videoShift,audio_shift:audioShift,turbo_lora_path:turboPath,turbo_lora_strength:turboStrength,mystic_lora_path:mysticPath,mystic_lora_strength:mysticStrength,sparse_video_budget:sparseBudget})});
+  const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode,image_data_url:imageData,last_image_data_url:lastImageData,prompt:$('prompt').value,width,height,frames,steps,seed,video_shift:videoShift,audio_shift:audioShift,turbo_lora_path:turboPath,turbo_lora_strength:turboStrength,mystic_lora_path:mysticPath,mystic_lora_strength:mysticStrength,sparse_video_budget:sparseBudget})});
   const d=await r.json();if(!r.ok)throw Error(d.error||'Could not start test');
   await refresh();if(!poll)poll=setInterval(refresh,1000);
  }catch(e){$('report').textContent='FAILED\n'+e.message;}
@@ -200,7 +223,7 @@ refresh();
 </script></body></html>"""
 
 
-def _run_test(prompt: str, width: int, height: int, frames: int, steps: int, seed: int, video_shift: float, audio_shift: float, turbo_lora_path: str, turbo_lora_strength: float, mystic_lora_path: str, mystic_lora_strength: float, sparse_video_budget: float, mode: str, image_path: str | None) -> None:
+def _run_test(prompt: str, width: int, height: int, frames: int, steps: int, seed: int, video_shift: float, audio_shift: float, turbo_lora_path: str, turbo_lora_strength: float, mystic_lora_path: str, mystic_lora_strength: float, sparse_video_budget: float, mode: str, image_path: str | None, last_image_path: str | None) -> None:
     global _active_pipeline
     started = time.perf_counter()
     pipeline = None
@@ -253,6 +276,7 @@ def _run_test(prompt: str, width: int, height: int, frames: int, steps: int, see
         result = pipeline.generate(
             prompt=prompt,
             image_path=image_path,
+            last_image_path=last_image_path,
             width=width,
             height=height,
             frames=frames,
@@ -327,11 +351,12 @@ def _run_test(prompt: str, width: int, height: int, frames: int, steps: int, see
                 elapsed_seconds=time.perf_counter() - started,
             )
     finally:
-        if image_path:
-            try:
-                Path(image_path).unlink(missing_ok=True)
-            except OSError:
-                pass
+        for temporary_image_path in (image_path, last_image_path):
+            if temporary_image_path:
+                try:
+                    Path(temporary_image_path).unlink(missing_ok=True)
+                except OSError:
+                    pass
         if pipeline is not None:
             try:
                 pipeline.close()
@@ -357,10 +382,12 @@ def run_test():
     data = request.get_json(silent=True) or {}
     prompt = str(data.get("prompt", "")).strip()
     mode = str(data.get("mode", "T2V")).upper()
-    if mode not in {"T2V", "I2V"}:
-        return jsonify({"error": "Mode must be T2V or I2V."}), 400
+    if mode not in {"T2V", "I2V", "FL2VA"}:
+        return jsonify({"error": "Mode must be T2V or FL2VA."}), 400
     image_path = None
-    image_data_url = str(data.get("image_data_url", "")) if mode == "I2V" else ""
+    last_image_path = None
+    image_data_url = str(data.get("image_data_url", data.get("first_image_data_url", "")))
+    last_image_data_url = str(data.get("last_image_data_url", ""))
     if not prompt:
         if image_path:
             Path(image_path).unlink(missing_ok=True)
@@ -419,19 +446,33 @@ def run_test():
         return jsonify({"error": "Mystic-V5 LoRA strength must be finite and nonnegative."}), 400
     if mystic_lora_path and not Path(mystic_lora_path).expanduser().is_file():
         return jsonify({"error": f"Mystic-V5 LoRA not found: {mystic_lora_path}"}), 400
-    if mode == "I2V":
-        try:
-            header, encoded = image_data_url.split(",", 1)
-            mime = header.split(";", 1)[0].replace("data:", "")
-            suffix = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}[mime]
-            image_bytes = base64.b64decode(encoded, validate=True)
-            if not image_bytes or len(image_bytes) > 20 * 1024 * 1024:
-                raise ValueError("Image must be between 1 byte and 20 MiB.")
-            with tempfile.NamedTemporaryFile(prefix="h3_i2v_", suffix=suffix, delete=False) as image_file:
-                image_file.write(image_bytes)
-                image_path = image_file.name
-        except (ValueError, KeyError, binascii.Error):
-            return jsonify({"error": "I2V requires a valid PNG, JPEG or WebP image (maximum 20 MiB)."}), 400
+    def save_reference_image(data_url: str, prefix: str) -> str:
+        header, encoded = data_url.split(",", 1)
+        mime = header.split(";", 1)[0].replace("data:", "")
+        suffix = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}[mime]
+        image_bytes = base64.b64decode(encoded, validate=True)
+        if not image_bytes or len(image_bytes) > 20 * 1024 * 1024:
+            raise ValueError("Image must be between 1 byte and 20 MiB.")
+        with tempfile.NamedTemporaryFile(prefix=prefix, suffix=suffix, delete=False) as image_file:
+            image_file.write(image_bytes)
+            return image_file.name
+
+    try:
+        if image_data_url:
+            image_path = save_reference_image(image_data_url, "h3_first_frame_")
+        if last_image_data_url:
+            last_image_path = save_reference_image(last_image_data_url, "h3_last_frame_")
+        if mode == "I2V" and not image_path:
+            raise ValueError("I2V requires a first-frame image.")
+        if mode == "T2V" and (image_path or last_image_path):
+            mode = "FL2VA"
+        if mode == "FL2VA" and not (image_path or last_image_path):
+            raise ValueError("FL2VA requires a first-frame image, last-frame image, or both.")
+    except (ValueError, KeyError, binascii.Error) as exc:
+        for temporary_image_path in (image_path, last_image_path):
+            if temporary_image_path:
+                Path(temporary_image_path).unlink(missing_ok=True)
+        return jsonify({"error": f"Invalid reference image: {exc}"}), 400
     with _lock:
         _state.update(
             state="queued",
@@ -447,13 +488,14 @@ def run_test():
     try:
         threading.Thread(
         target=_run_test,
-        args=(prompt, width, height, frames, steps, seed, video_shift, audio_shift, turbo_lora_path, turbo_lora_strength, mystic_lora_path, mystic_lora_strength, sparse_video_budget, mode, image_path),
+        args=(prompt, width, height, frames, steps, seed, video_shift, audio_shift, turbo_lora_path, turbo_lora_strength, mystic_lora_path, mystic_lora_strength, sparse_video_budget, mode, image_path, last_image_path),
         daemon=True,
         name="h3-q4k-sampler-test",
         ).start()
     except Exception:
-        if image_path:
-            Path(image_path).unlink(missing_ok=True)
+        for temporary_image_path in (image_path, last_image_path):
+            if temporary_image_path:
+                Path(temporary_image_path).unlink(missing_ok=True)
         with _lock:
             _state["worker_active"] = False
             _state["state"] = "error"
