@@ -6,7 +6,7 @@ import math
 import time
 import numpy as np
 import torch
-from .h3_stream_linear import DEFAULT_GGUF, GGUF, TiledGGUFLinear, TYPE_Q2_K, TYPE_Q3_K
+from .h3_stream_linear import DEFAULT_GGUF, GGUF, TiledGGUFLinear, TYPE_Q2_K, TYPE_Q3_K, TYPE_Q4_K
 from .h3_adaln import StreamingAdaLN, VIDEO, TEXT, AUDIO
 from .h3_transformer_ops import (
     H3TransformerBlock, H3TokenRefiner, H3PatchProjection, H3OutputHeads,
@@ -480,6 +480,16 @@ def validate_checkpoint(gguf: GGUF) -> None:
     if q3k_core:
         print(
             f"[H3 checkpoint] {len(q3k_core)}/{len(core_matrix_names)} core block matrices use Q3_K.",
+            flush=True,
+        )
+
+    q4k_core = [
+        name for name in core_matrix_names
+        if gguf.tensors[name].ggml_type == TYPE_Q4_K
+    ]
+    if q4k_core:
+        print(
+            f"[H3 checkpoint] {len(q4k_core)}/{len(core_matrix_names)} core block matrices use Q4_K.",
             flush=True,
         )
 
