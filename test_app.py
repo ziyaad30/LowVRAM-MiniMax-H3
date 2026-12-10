@@ -42,7 +42,7 @@ _active_pipeline: H3Pipeline | None = None
 _state = {
     "state": "idle", "worker_active": False, "stage": "Ready",
     "completed": 0, "total": STEPS * 50, "elapsed_seconds": 0.0,
-    "result": None, "error": None, "profile_summary": "",
+    "result": None, "error": None, "profile_summary": "", "profile_detail_summary": "",
 }
 
 
@@ -55,7 +55,10 @@ class _ProfileCapture:
         self.pending += str(value)
         while "\n" in self.pending:
             line, self.pending = self.pending.split("\n", 1)
-            if "[H3 PROFILE]" in line:
+            if line.lstrip().startswith("[H3 PROFILE DETAIL]"):
+                with _lock:
+                    _state["profile_detail_summary"] = (_state.get("profile_detail_summary", "") + line + "\n")[-12000:]
+            elif line.lstrip().startswith("[H3 PROFILE]"):
                 with _lock:
                     _state["profile_summary"] = (_state.get("profile_summary", "") + line + "\n")[-12000:]
             else:
@@ -63,11 +66,15 @@ class _ProfileCapture:
         return len(value)
     def flush(self):
         if self.pending:
-            if "[H3 PROFILE]" in self.pending:
+            line = self.pending
+            if line.lstrip().startswith("[H3 PROFILE DETAIL]"):
                 with _lock:
-                    _state["profile_summary"] = (_state.get("profile_summary", "") + self.pending + "\n")[-12000:]
+                    _state["profile_detail_summary"] = (_state.get("profile_detail_summary", "") + line + "\n")[-12000:]
+            elif line.lstrip().startswith("[H3 PROFILE]"):
+                with _lock:
+                    _state["profile_summary"] = (_state.get("profile_summary", "") + line + "\n")[-12000:]
             else:
-                self.original.write(self.pending)
+                self.original.write(line)
             self.pending = ""
         self.original.flush()
     @property
@@ -152,6 +159,8 @@ video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:1
  <section class="panel" style="margin-top:14px">
   <div class="meta"><b>TRANSFORMER PROFILE</b><button id="copyProfile" disabled>COPY PROFILE</button></div>
   <pre id="profileSummary" style="white-space:pre-wrap;overflow-wrap:anywhere;color:#b9c9dc;font:11px Consolas,monospace;margin:12px 0 0">Profile appears here after each step.</pre>
+  <div class="meta" style="margin-top:16px"><b>PROJECTION PROFILE DETAIL</b></div>
+  <pre id="profileDetailSummary" style="white-space:pre-wrap;overflow-wrap:anywhere;color:#b9c9dc;font:11px Consolas,monospace;margin:12px 0 0">Projection timings appear here after each step.</pre>
  </section>
  <section class="panel" id="videoPanel" hidden><video id="video" controls playsinline></video></section>
 </div>
@@ -163,7 +172,7 @@ function render(s){
  const active=!!s.worker_active||['queued','running','cancelling'].includes(s.state);
  $('state').textContent=(s.state||'idle').toUpperCase();$('elapsed').textContent=clock(s.elapsed_seconds);
  $('stage').textContent=s.error?'FAILED · '+s.error:(s.stage||'');
- const profile=s.profile_summary||'';$('profileSummary').textContent=profile||'Profile appears here after each step.';$('copyProfile').disabled=!profile;
+ const profile=s.profile_summary||'';const detail=s.profile_detail_summary||'';$('profileSummary').textContent=profile||'Profile appears here after each step.';$('profileDetailSummary').textContent=detail||'Projection timings appear here after each step.';$('copyProfile').disabled=!(profile||detail);
  const done=Number(s.completed)||0,total=Number(s.total)||200,pct=s.state==='completed'?100:Math.min(100,done/Math.max(1,total)*100);
  $('fill').style.width=pct+'%';$('percent').textContent=Math.round(pct)+'%';
  $('blocks').textContent=done+' / '+total+' transformer blocks';$('run').disabled=active;$('cancel').disabled=!active;
@@ -216,7 +225,7 @@ def _run_test(prompt: str, seed: int, budget: float, turbo_path: str,
             _active_pipeline = pipeline
             _state.update(state="running", stage="Checking Kitchen INT8 sparse backend",
                           completed=0, total=STEPS * 50, started=started,
-                          elapsed_seconds=0.0, result=None, error=None, profile_summary="")
+                          elapsed_seconds=0.0, result=None, error=None, profile_summary="", profile_detail_summary="")
         pipeline.reset_cancel()
         preflight = smoke_test()
         if isinstance(preflight, dict) and preflight.get("passed") is False:
