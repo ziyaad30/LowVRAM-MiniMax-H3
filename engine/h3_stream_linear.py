@@ -1170,6 +1170,8 @@ class TiledGGUFLinear(torch.nn.Module):
             if self.device.type == "cuda"
             else self.requested_row_tile
         )
+        self.profile_tile_stages = False
+        self.last_tile_profile = {"read": 0.0, "decode": 0.0, "matmul": 0.0}
 
     @torch.inference_mode()
     def forward(self, x):
@@ -1211,6 +1213,11 @@ class TiledGGUFLinear(torch.nn.Module):
             device=self.device,
         )
 
+        profile_stages = bool(self.profile_tile_stages and self.device.type == "cuda")
+        read_seconds = 0.0
+        decode_events = []
+        matmul_events = []
+
         for row_start in range(
             0,
             self.output_rows,
@@ -1230,21 +1237,31 @@ class TiledGGUFLinear(torch.nn.Module):
             vram_weight_bytes = 0
 
             try:
+                read_started = time.perf_counter() if profile_stages else 0.0
                 raw = self.gguf.read_tensor_rows(
                     self.name,
                     row_start,
                     rows,
                 )
+                if profile_stages:
+                    read_seconds += time.perf_counter() - read_started
                 # raw is a memoryview into the mmap, not a copied host buffer.
                 raw_bytes = 0
 
                 if self.device.type == "cuda" and self.ggml_type in (TYPE_Q2_K, TYPE_Q3_K, TYPE_Q4_K):
+                    decode_start = torch.cuda.Event(enable_timing=True) if profile_stages else None
+                    decode_end = torch.cuda.Event(enable_timing=True) if profile_stages else None
+                    if decode_start is not None:
+                        decode_start.record()
                     if self.ggml_type == TYPE_Q2_K:
                         weight = _decode_q2k_torch(raw, rows, self.input_width, self.device)
                     elif self.ggml_type == TYPE_Q3_K:
                         weight = _decode_q3k_torch(raw, rows, self.input_width, self.device)
                     else:
                         weight = _decode_q4k_torch(raw, rows, self.input_width, self.device)
+                    if decode_end is not None:
+                        decode_end.record()
+                        decode_events.append((decode_start, decode_end))
                     vram_weight_bytes = weight.numel() * weight.element_size()
                     self.gguf.memory_stats.add_vram(vram_weight_bytes)
 
@@ -1281,6 +1298,10 @@ class TiledGGUFLinear(torch.nn.Module):
                         dtype=torch.float32,
                     )
 
+                matmul_start = torch.cuda.Event(enable_timing=True) if profile_stages else None
+                matmul_end = torch.cuda.Event(enable_timing=True) if profile_stages else None
+                if matmul_start is not None:
+                    matmul_start.record()
                 output[
                     :,
                     row_start:row_start + rows,
@@ -1288,6 +1309,9 @@ class TiledGGUFLinear(torch.nn.Module):
                     activation,
                     weight.T,
                 )
+                if matmul_end is not None:
+                    matmul_end.record()
+                    matmul_events.append((matmul_start, matmul_end))
             finally:
                 # Release the current decoded tile before reading the next one.
                 if weight is not None:
@@ -1302,6 +1326,16 @@ class TiledGGUFLinear(torch.nn.Module):
                     self.gguf.memory_stats.remove_host(raw_bytes)
                 if raw is not None:
                     del raw
+
+        if profile_stages:
+            torch.cuda.synchronize(self.device)
+            self.last_tile_profile = {
+                "read": read_seconds,
+                "decode": sum(start.elapsed_time(end) for start, end in decode_events) / 1000.0,
+                "matmul": sum(start.elapsed_time(end) for start, end in matmul_events) / 1000.0,
+            }
+        else:
+            self.last_tile_profile = {"read": 0.0, "decode": 0.0, "matmul": 0.0}
 
         return output
 
