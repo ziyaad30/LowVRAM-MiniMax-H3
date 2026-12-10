@@ -113,11 +113,11 @@ def build_frame_aware_route(
         candidate_scores = scores[:, :, :, :].masked_fill(
             mandatory[None, None, :, :], -torch.inf
         )
-        top_scores, top_ids = torch.topk(candidate_scores, k=min(max_optional, nvideo_keys), dim=-1)
+        _top_scores, top_ids = torch.topk(candidate_scores, k=min(max_optional, nvideo_keys), dim=-1)
         ranks = torch.arange(top_ids.shape[-1], device=q.device)
         valid = ranks.view(1, 1, 1, -1) < optional_count.view(1, 1, -1, 1)
         optional.scatter_(
-            1 if False else -1,
+            -1,
             top_ids,
             valid.expand(b, heads, -1, -1).to(torch.bool),
         )
@@ -201,6 +201,12 @@ def smoke_test(tokens_per_frame: int, frames: int = 4, budget: float = 0.5, wind
         q, k, video_start=video_start, tokens_per_frame=tokens_per_frame,
         video_budget=budget, window_radius=window_radius,
     )
+    decoded = torch.cumsum(route.indices.to(torch.int64), dim=-1)
+    active = torch.arange(decoded.shape[-1], device=q.device).view(1, 1, 1, -1) < route.counts[..., None]
+    if bool((active & (decoded >= math.ceil(seq / 32))).any().item()):
+        raise RuntimeError("Experimental route contains an out-of-range key tile.")
+    if bool((active[..., 1:] & (decoded[..., 1:] <= decoded[..., :-1])).any().item()):
+        raise RuntimeError("Experimental route key indices are not strictly increasing.")
     out = native.block_sparse_int8_attention_from_prequantized(
         native.prequantize_int8_attention(q, k, v, cta_k=64),
         route, output_layout=native.OUTPUT_NHD, validate_geometry=False,
