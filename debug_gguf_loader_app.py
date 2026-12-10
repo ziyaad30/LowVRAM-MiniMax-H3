@@ -70,6 +70,7 @@ def inspect_model(path_text: str) -> str:
         raise FileNotFoundError(f"Model not found: {path}")
 
     gguf = GGUF(str(path))
+    raw_row_view = None
     try:
         counts = {}
         samples = {}
@@ -116,16 +117,16 @@ def inspect_model(path_text: str) -> str:
             if sample_name is None:
                 raise RuntimeError("No Q4_K matrix available for real-row test")
             sample_tensor = gguf.tensors[sample_name]
-            raw = gguf.read_tensor_rows(sample_name, 0, 1)
-            cpu_reference = decode_q4k_reference(raw)
-            cpu_decoded = decode_q4k(raw)
+            raw_row_view = gguf.read_tensor_rows(sample_name, 0, 1)
+            cpu_reference = decode_q4k_reference(raw_row_view)
+            cpu_decoded = decode_q4k(raw_row_view)
             np.testing.assert_allclose(cpu_decoded, cpu_reference, rtol=0, atol=0)
             if not np.isfinite(cpu_decoded).all():
                 raise FloatingPointError("Non-finite values in decoded Q4_K row")
             lines.append(f"REAL Q4 ROW CPU: PASS ({sample_name}, 1 x {sample_tensor.input_width})")
             if torch.cuda.is_available():
                 cuda_decoded = _decode_q4k_torch(
-                    raw, 1, sample_tensor.input_width, "cuda:0"
+                    raw_row_view, 1, sample_tensor.input_width, "cuda:0"
                 ).cpu().numpy().reshape(-1)
                 np.testing.assert_allclose(cuda_decoded, cpu_reference, rtol=1e-6, atol=1e-6)
                 lines.append("REAL Q4 ROW CUDA: PASS (matches CPU reference)")
@@ -143,6 +144,11 @@ def inspect_model(path_text: str) -> str:
         lines.append("No generation or report files created.")
         return "\n".join(lines)
     finally:
+        # read_tensor_rows returns a zero-copy mmap view. Release it explicitly
+        # before closing the mmap, otherwise Windows raises BufferError.
+        if raw_row_view is not None:
+            raw_row_view.release()
+            raw_row_view = None
         gguf.close()
 
 
