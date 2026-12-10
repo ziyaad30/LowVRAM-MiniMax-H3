@@ -73,8 +73,8 @@ def _run_test_with_experimental_report(*args, **kwargs):
         if isinstance(report, dict):
             report.setdefault("attention", {})["backend"] = "EXP frame-aware INT8 sparse (local window + endpoint anchors + pooled top-k)"
             report["attention"]["window_radius_latent_frames"] = WINDOW_RADIUS
-            report["attention"]["tokens_per_frame"] = TOKENS_PER_FRAME
-            test_app._state["stage"] = f"Experimental {EXPERIMENT_STEPS}-step route test completed"
+            report["attention"]["tokens_per_frame"] = getattr(_worker_context, "tokens_per_frame", TOKENS_PER_FRAME)
+            test_app._state["stage"] = f"Experimental {getattr(_worker_context, 'steps', EXPERIMENT_STEPS)}-step route test completed"
 
 
 test_app._run_test = _run_test_with_experimental_report
