@@ -101,7 +101,7 @@ test_app.PAGE = test_app.PAGE.replace(
 test_app.PAGE = test_app.PAGE.replace("<b>480 × 480</b>", "<b>Configurable</b>").replace("<b>39 · 24 FPS</b>", "<b>User defined · 24 FPS</b>").replace("<b>Euler · 4 steps</b>", "<b>Euler · User defined</b>");
 
 test_app.PAGE = test_app.PAGE.replace("</style>", ".section-head{margin:18px 0 6px;padding-top:12px;border-top:1px solid #304054;color:#cbd8e8;font-size:10px;font-weight:900;letter-spacing:1px}.row.three{grid-template-columns:repeat(3,minmax(0,1fr))}.image-drop{min-height:122px;border:1px dashed #526982;border-radius:12px;background:#0d151f;display:flex;align-items:center;justify-content:center;padding:12px;cursor:pointer;text-align:center;color:#cbd8e8}.upload-mark{margin:0 auto 7px;width:32px;height:32px;border-radius:10px;background:#20364f;color:#a9cbff;font-size:23px;line-height:30px}.image-drop small{display:block;color:#8799af;font-size:11px;margin-top:5px}#imagePreviewWrap{display:flex;align-items:center;gap:12px}#imagePreviewWrap img{width:112px;height:112px;object-fit:cover;border-radius:9px;border:1px solid #344a63}.icon-button{width:36px;height:36px;padding:0;border-radius:50%;background:#42232d;color:#ffc0c9;font-size:24px;line-height:1;border:1px solid #77404e;cursor:pointer}@media(max-width:800px){.row.three{grid-template-columns:repeat(3,minmax(0,1fr))}}</style>");
-test_app.PAGE = test_app.PAGE.replace("</script>", [
+test_app.PAGE = test_app.PAGE.replace("</script>", "\n".join([
 "const prefIds=['prompt','width','height','frames','steps','seed','budget','cudaRowTile','turboPath','turboStrength','mysticPath','mysticStrength'];",
 "const prefKey='h3.exp.vdn.preferences.v2',dbName='h3-exp-vdn-assets',storeName='images',imageKey='first-frame';",
 "function savePrefs(){const p={};prefIds.forEach(id=>p[id]=$(id).value);try{localStorage.setItem(prefKey,JSON.stringify(p));}catch(e){}}",
@@ -117,7 +117,7 @@ test_app.PAGE = test_app.PAGE.replace("</script>", [
 "$('removeImage').addEventListener('click',async()=>{window.__h3ChosenImage=null;$('i2vImage').value='';$('imagePreviewWrap').hidden=true;$('imageEmpty').hidden=false;$('imagePreview').removeAttribute('src');try{await deleteBlob();}catch(e){}});",
 "(async()=>{try{const b=await readBlob();if(b)showBlob(b);}catch(e){}})();",
 "</script>"
-].join("\n"));
+]));
 
 test_app.PORT = 7875
 test_app.app.config["MAX_CONTENT_LENGTH"] = 21 * 1024 * 1024
