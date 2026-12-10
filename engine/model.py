@@ -184,6 +184,7 @@ class StandaloneH3Model:
                 mlp_chunk_rows=mlp_chunk_rows,
                 sparse_video_budget=sparse_video_budget,
                 sparse_video_budget_fixed=sparse_video_budget_fixed,
+                profile_transformer=profile_transformer,
                 lora=lora,
                 print_block_progress=True,
                 print_memory_stats=False,
