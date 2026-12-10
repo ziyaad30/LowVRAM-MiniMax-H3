@@ -1055,6 +1055,21 @@ class H3InferenceEngine:
                 ),
                 flush=True,
             )
+            token_counts = {
+                name: max(
+                    (int(block.profile_totals.get(f"{name}_tokens", 0))
+                     for block in self.transformer_blocks),
+                    default=0,
+                )
+                for name in tile_stage_names
+            }
+            print(
+                "[H3 PROFILE DETAIL] PROJECTION_TOKENS " + " | ".join(
+                    f"{name}={token_counts[name]}"
+                    for name in tile_stage_names
+                ),
+                flush=True,
+            )
         if self.print_block_progress:
             print(f"50-block transformer elapsed: {transformer_elapsed:.2f}s")
 
