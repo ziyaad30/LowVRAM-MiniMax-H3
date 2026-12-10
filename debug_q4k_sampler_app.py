@@ -33,6 +33,7 @@ _lock = threading.RLock()
 _active_pipeline: H3Pipeline | None = None
 _state = {
     "state": "idle",
+    "worker_active": False,
     "stage": "Ready",
     "completed": 0,
     "total": 50,
@@ -123,7 +124,7 @@ const $=id=>document.getElementById(id);
 let poll=null;
 const clock=s=>{s=Math.max(0,Math.floor(Number(s)||0));return [Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(v=>String(v).padStart(2,'0')).join(':')};
 function render(s){
- const active=['queued','running','cancelling'].includes(s.state);
+ const active=!!s.worker_active||['queued','running','cancelling'].includes(s.state);
  $('state').textContent=(s.state||'idle').toUpperCase();
  $('elapsed').textContent=clock(s.elapsed_seconds);
  $('stage').textContent=s.stage||'';
@@ -290,6 +291,7 @@ def _run_test(prompt: str, width: int, height: int, frames: int, steps: int, see
                 pass
         with _lock:
             _active_pipeline = None
+            _state["worker_active"] = False
 
 
 @app.get("/")
@@ -300,7 +302,7 @@ def index():
 @app.post("/api/run")
 def run_test():
     with _lock:
-        if _state["state"] in {"queued", "running", "cancelling"}:
+        if _state["worker_active"] or _state["state"] in {"queued", "running", "cancelling"}:
             return jsonify({"error": "A Q4_K test is already running."}), 409
     if not Q4_MODEL_PATH.is_file():
         return jsonify({"error": f"Q4_K model not found: {Q4_MODEL_PATH}"}), 400
@@ -345,6 +347,7 @@ def run_test():
     with _lock:
         _state.update(
             state="queued",
+            worker_active=True,
             stage="Queued",
             completed=0,
             total=50,
@@ -353,12 +356,19 @@ def run_test():
             result=None,
             error=None,
         )
-    threading.Thread(
+    try:
+        threading.Thread(
         target=_run_test,
         args=(prompt, width, height, frames, steps, seed, turbo_lora_path, turbo_lora_strength),
         daemon=True,
         name="h3-q4k-sampler-test",
-    ).start()
+        ).start()
+    except Exception:
+        with _lock:
+            _state["worker_active"] = False
+            _state["state"] = "error"
+            _state["error"] = "Could not start the test worker."
+        raise
     return jsonify({"state": "queued"}), 202
 
 
