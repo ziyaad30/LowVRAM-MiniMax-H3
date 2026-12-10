@@ -1094,17 +1094,20 @@ if _triton is not None:
             q_high = packed_q >> 4
             qv = _tl.where(half[None, :] == 0, q_low, q_high).to(_tl.float32)
 
-            s_a = _tl.load(P + row_base + 4 + scale_index, rn < ROWS, other=0).to(_tl.int32)
-            s_b = _tl.load(P + row_base + 4 + scale_index + 4, rn < ROWS, other=0).to(_tl.int32)
-            s_c = _tl.load(P + row_base + 4 + scale_index - 4, (rn < ROWS) & (scale_index >= 4), other=0).to(_tl.int32)
-            scale = _tl.where(scale_index < 4, s_a & 63, (s_b & 15) | ((s_c >> 6) << 4))
-            minimum = _tl.where(scale_index < 4, s_b & 63, (s_b >> 4) | ((s_a >> 6) << 4))
+            s_a = _tl.load(P + row_base[:, None] + 4 + scale_index[None, :],
+                           (rn[:, None] < ROWS), other=0).to(_tl.int32)
+            s_b = _tl.load(P + row_base[:, None] + 4 + scale_index[None, :] + 4,
+                           (rn[:, None] < ROWS), other=0).to(_tl.int32)
+            s_c = _tl.load(P + row_base[:, None] + 4 + scale_index[None, :] - 4,
+                           (rn[:, None] < ROWS) & (scale_index[None, :] >= 4), other=0).to(_tl.int32)
+            scale = _tl.where(scale_index[None, :] < 4, s_a & 63, (s_b & 15) | ((s_c >> 6) << 4))
+            minimum = _tl.where(scale_index[None, :] < 4, s_b & 63, (s_b >> 4) | ((s_a >> 6) << 4))
 
             d_bits = _tl.load(P + row_base, rn < ROWS, other=0).to(_tl.uint16)
             dm_bits = _tl.load(P + row_base + 2, rn < ROWS, other=0).to(_tl.uint16)
             d = _tl.cast(d_bits, _tl.float16, bitcast=True).to(_tl.float32)
             dmin = _tl.cast(dm_bits, _tl.float16, bitcast=True).to(_tl.float32)
-            weight = d[:, None] * scale.to(_tl.float32)[:, None] * qv - dmin[:, None] * minimum.to(_tl.float32)[:, None]
+            weight = d[:, None] * scale.to(_tl.float32) * qv - dmin[:, None] * minimum.to(_tl.float32) * _tl.ones((1, BK), _tl.float32)
 
             x = _tl.load(X + rm[:, None] * INPUT_WIDTH + k[None, :],
                          (rm[:, None] < TOKENS) & (k[None, :] < INPUT_WIDTH), other=0)
