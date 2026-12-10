@@ -74,9 +74,9 @@ button.cancel{background:#42232d;color:#ffb3c0;border:1px solid #77404e}
 #stage{font-weight:750;color:#dce8f8;margin-top:14px}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1119;border:1px solid #29394c;border-radius:9px;padding:13px;color:#c8d7e9;font:11px/1.55 Consolas,monospace;max-height:420px;overflow:auto}
 textarea{width:100%;min-height:82px;resize:vertical;background:#0b1119;border:1px solid #344255;border-radius:8px;color:#e8edf5;padding:10px;font:13px/1.5 Segoe UI,Arial}
-.controls{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}.control label{display:block;color:#91a0b4;font-size:10px;font-weight:800;letter-spacing:1px;margin-bottom:6px}.control input,.control select{width:100%;background:#0b1119;border:1px solid #344255;border-radius:8px;color:#e8edf5;padding:11px;font:15px Segoe UI,Arial}.control.full{grid-column:1/-1}.result-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}.image-thumb[hidden]{display:none}.image-thumb{position:relative;display:inline-flex;align-items:center;justify-content:center;width:100%;max-width:320px;height:190px;background:#080d13;border:1px solid #344255;border-radius:9px;overflow:hidden}.image-thumb img{display:block;max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain}.remove-image{position:absolute;top:8px;right:8px;width:30px;height:30px;padding:0;border-radius:50%;background:#202b39;color:#fff;border:1px solid #718096;font-size:21px;line-height:1;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px #0009}.remove-image:hover{background:#713746}.result-head button{padding:8px 12px;font-size:11px}
+.controls{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}.control label{display:block;color:#91a0b4;font-size:10px;font-weight:800;letter-spacing:1px;margin-bottom:6px}.control input,.control select{width:100%;background:#0b1119;border:1px solid #344255;border-radius:8px;color:#e8edf5;padding:11px;font:15px Segoe UI,Arial}.control.full{grid-column:1/-1}.image-endpoint-grid{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.image-endpoint{min-width:0}.image-endpoint .image-thumb{max-width:none;height:190px}.result-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}.image-thumb[hidden]{display:none}.image-thumb{position:relative;display:inline-flex;align-items:center;justify-content:center;width:100%;max-width:320px;height:190px;background:#080d13;border:1px solid #344255;border-radius:9px;overflow:hidden}.image-thumb img{display:block;max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain}.remove-image{position:absolute;top:8px;right:8px;width:30px;height:30px;padding:0;border-radius:50%;background:#202b39;color:#fff;border:1px solid #718096;font-size:21px;line-height:1;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px #0009}.remove-image:hover{background:#713746}.result-head button{padding:8px 12px;font-size:11px}
 video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:12px}
-@media(max-width:820px){main{grid-template-columns:minmax(0,1fr);padding:22px 16px 32px;gap:0}h1,.sub,.settings-panel,.right-column{grid-column:1;grid-row:auto}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.actions{flex-direction:row}}@media(max-width:480px){.actions{flex-direction:column}.panel{padding:15px}.controls{gap:9px}}
+@media(max-width:820px){main{grid-template-columns:minmax(0,1fr);padding:22px 16px 32px;gap:0}h1,.sub,.settings-panel,.right-column{grid-column:1;grid-row:auto}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.actions{flex-direction:row}}@media(max-width:480px){.actions{flex-direction:column}.panel{padding:15px}.controls{gap:9px}.image-endpoint-grid{grid-template-columns:1fr}}
 </style></head>
 <body><main>
 <h1>MiniMax H3 · Q4_K FL2VA</h1>
@@ -91,10 +91,16 @@ video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:1
   <div class="metric"><span>ATTENTION</span><b id="attentionDisplay">30% sparse</b></div>
  </div>
  <div class="controls" id="imageControls">
-  <div class="control full"><label for="imageInput">FIRST FRAME IMAGE · OPTIONAL</label><input id="imageInput" type="file" accept="image/png,image/jpeg,image/webp"></div>
-  <div class="control full"><div class="image-thumb" id="imageThumb" hidden><img id="imagePreview" alt="Selected first frame preview"><button class="remove-image" id="removeImage" type="button" aria-label="Remove first frame image" title="Remove first frame image">×</button></div></div>
-  <div class="control full"><label for="lastImageInput">LAST FRAME IMAGE · OPTIONAL</label><input id="lastImageInput" type="file" accept="image/png,image/jpeg,image/webp"></div>
-  <div class="control full"><div class="image-thumb" id="lastImageThumb" hidden><img id="lastImagePreview" alt="Selected last frame preview"><button class="remove-image" id="removeLastImage" type="button" aria-label="Remove last frame image" title="Remove last frame image">×</button></div></div>
+  <div class="image-endpoint-grid">
+   <div class="image-endpoint">
+    <div class="control"><label for="imageInput">FIRST FRAME IMAGE · OPTIONAL</label><input id="imageInput" type="file" accept="image/png,image/jpeg,image/webp"></div>
+    <div class="image-thumb" id="imageThumb" hidden><img id="imagePreview" alt="Selected first frame preview"><button class="remove-image" id="removeImage" type="button" aria-label="Remove first frame image" title="Remove first frame image">×</button></div>
+   </div>
+   <div class="image-endpoint">
+    <div class="control"><label for="lastImageInput">LAST FRAME IMAGE · OPTIONAL</label><input id="lastImageInput" type="file" accept="image/png,image/jpeg,image/webp"></div>
+    <div class="image-thumb" id="lastImageThumb" hidden><img id="lastImagePreview" alt="Selected last frame preview"><button class="remove-image" id="removeLastImage" type="button" aria-label="Remove last frame image" title="Remove last frame image">×</button></div>
+   </div>
+  </div>
  </div>
  <p class="sub" style="margin:15px 0 7px">PROMPT</p>
  <textarea id="prompt">A cinematic close-up of a musician playing piano in a warmly lit room, natural performance and synchronized sound.</textarea>
