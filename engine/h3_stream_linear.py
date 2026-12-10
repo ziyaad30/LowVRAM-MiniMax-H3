@@ -46,6 +46,16 @@ import torch
 from numba import config, njit, prange, set_num_threads
 
 
+try:
+    import triton as _triton
+    import triton.language as _tl
+except Exception:
+    _triton = None
+    _tl = None
+
+# Enabled only by test_app.py; the production/debug app keeps the proven path.
+USE_TRITON_Q4K_FUSED = False
+
 # ============================================================
 # CONFIGURATION
 # ============================================================
@@ -1046,6 +1056,77 @@ def test_q4k_decoder():
 
 
 # ============================================================
+# EXPERIMENTAL FUSED Q4_K DEQUANTIZE + GEMM
+# ============================================================
+
+if _triton is not None:
+    @_triton.jit
+    def _q4k_fused_gemm_kernel(X, P, O,
+                               TOKENS: _tl.constexpr,
+                               INPUT_WIDTH: _tl.constexpr,
+                               ROWS: _tl.constexpr,
+                               ROW_BYTES: _tl.constexpr,
+                               OUT_STRIDE: _tl.constexpr,
+                               ROW_OFFSET: _tl.constexpr,
+                               BM: _tl.constexpr,
+                               BN: _tl.constexpr,
+                               BK: _tl.constexpr):
+        pid_m = _tl.program_id(0)
+        pid_n = _tl.program_id(1)
+        rm = pid_m * BM + _tl.arange(0, BM)
+        rn = pid_n * BN + _tl.arange(0, BN)
+        rk = _tl.arange(0, BK)
+        acc = _tl.zeros((BM, BN), dtype=_tl.float32)
+
+        for block in range(INPUT_WIDTH // 256):
+            k = block * 256 + rk
+            group = rk // 64
+            half = (rk % 64) // 32
+            lane = rk % 32
+            scale_index = group * 2 + half
+            row_base = rn * ROW_BYTES + block * 144
+
+            packed_q = _tl.load(
+                P + row_base[:, None] + 16 + group[None, :] * 32 + lane[None, :],
+                (rn[:, None] < ROWS) & (rk[None, :] < 256), other=0
+            ).to(_tl.int32)
+            q_low = packed_q & 15
+            q_high = packed_q >> 4
+            qv = _tl.where(half[None, :] == 0, q_low, q_high).to(_tl.float32)
+
+            s_a = _tl.load(P + row_base + 4 + scale_index, rn < ROWS, other=0).to(_tl.int32)
+            s_b = _tl.load(P + row_base + 4 + scale_index + 4, rn < ROWS, other=0).to(_tl.int32)
+            s_c = _tl.load(P + row_base + 4 + scale_index - 4, (rn < ROWS) & (scale_index >= 4), other=0).to(_tl.int32)
+            scale = _tl.where(scale_index < 4, s_a & 63, (s_b & 15) | ((s_c >> 6) << 4))
+            minimum = _tl.where(scale_index < 4, s_b & 63, (s_b >> 4) | ((s_a >> 6) << 4))
+
+            d_bits = _tl.load(P + row_base, rn < ROWS, other=0).to(_tl.uint16)
+            dm_bits = _tl.load(P + row_base + 2, rn < ROWS, other=0).to(_tl.uint16)
+            d = _tl.cast(d_bits, _tl.float16, bitcast=True).to(_tl.float32)
+            dmin = _tl.cast(dm_bits, _tl.float16, bitcast=True).to(_tl.float32)
+            weight = d[:, None] * scale.to(_tl.float32)[:, None] * qv - dmin[:, None] * minimum.to(_tl.float32)[:, None]
+
+            x = _tl.load(X + rm[:, None] * INPUT_WIDTH + k[None, :],
+                         (rm[:, None] < TOKENS) & (k[None, :] < INPUT_WIDTH), other=0)
+            acc += _tl.dot(x, _tl.trans(weight), input_precision="ieee")
+
+        _tl.store(O + rm[:, None] * OUT_STRIDE + (ROW_OFFSET + rn[None, :]),
+                  acc, (rm[:, None] < TOKENS) & (rn[None, :] < ROWS))
+
+
+@torch.inference_mode()
+def _q4k_fused_gemm(activation, packed, output, row_offset, row_count, input_width, row_bytes):
+    if _triton is None:
+        raise RuntimeError("Fused Q4_K test requested but Triton is unavailable")
+    tokens = activation.shape[0]
+    _q4k_fused_gemm_kernel[( _triton.cdiv(tokens, 16), _triton.cdiv(row_count, 16) )](
+        activation, packed, output,
+        tokens, input_width, row_count, row_bytes, output.shape[1], row_offset,
+        16, 16, 256, num_warps=4, num_stages=1,
+    )
+
+
+# ============================================================
 # OTHER GGML WEIGHT DECODERS
 # ============================================================
 
@@ -1251,7 +1332,17 @@ class TiledGGUFLinear(torch.nn.Module):
                 # raw is a memoryview into the mmap, not a copied host buffer.
                 raw_bytes = 0
 
-                if self.device.type == "cuda" and self.ggml_type in (TYPE_Q2_K, TYPE_Q3_K, TYPE_Q4_K):
+                if self.device.type == "cuda" and self.ggml_type == TYPE_Q4_K and USE_TRITON_Q4K_FUSED:
+                    packed_array = np.frombuffer(raw, dtype=np.uint8)
+                    packed = torch.from_numpy(packed_array.copy()).to(device=self.device)
+                    row_bytes = (self.input_width // 256) * Q4K_BLOCK_BYTES
+                    _q4k_fused_gemm(
+                        activation, packed, output, row_start, rows,
+                        self.input_width, row_bytes,
+                    )
+                    del packed
+                    weight = None
+                elif self.device.type == "cuda" and self.ggml_type in (TYPE_Q2_K, TYPE_Q3_K, TYPE_Q4_K):
                     decode_start = torch.cuda.Event(enable_timing=True) if profile_stages else None
                     decode_end = torch.cuda.Event(enable_timing=True) if profile_stages else None
                     if decode_start is not None:
