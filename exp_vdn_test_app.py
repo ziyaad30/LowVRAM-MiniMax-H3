@@ -86,7 +86,7 @@ test_app.PAGE = test_app.PAGE.replace(
     "H3 · EXPERIMENTAL Frame-Aware Q4_K Test",
 ).replace(
     "T2V only · 480",
-    "T2V / I2V · optional first-frame image · 480",
+    "T2V / I2V · configurable canvas, frames and steps",
 ).replace(
     '<label for="seed">SEED (-1 = RANDOM)</label>',
     '<label for="i2vImage">FIRST-FRAME IMAGE · OPTIONAL (I2V)</label><input id="i2vImage" type="file" accept="image/png,image/jpeg,image/webp"><div class="path">Optional first frame · preview and remove below.</div><div id="imagePreviewWrap" hidden><img id="imagePreview" style="width:112px;height:112px;object-fit:cover;border-radius:9px;margin-top:8px"><button type="button" id="removeImage" class="cancel" style="margin-left:8px">REMOVE IMAGE</button></div>\n  <div class="section-head">GENERATION SETTINGS</div><div class="row three"><div><label for="width">WIDTH</label><input id="width" type="number" min="256" max="1024" step="32" value="480"></div><div><label for="height">HEIGHT</label><input id="height" type="number" min="256" max="1024" step="32" value="480"></div><div><label for="frames">FRAMES</label><input id="frames" type="number" min="1" max="257" value="39"></div></div><div class="row"><div><label for="steps">DENOISING STEPS</label><input id="steps" type="number" min="1" max="100" value="4"></div></div>\n  <label for="seed">SEED (-1 = RANDOM)</label>',
@@ -113,7 +113,7 @@ test_app.PAGE = test_app.PAGE.replace("</script>", [
 "$('i2vImage').addEventListener('change',async()=>{const f=$('i2vImage').files[0];if(!f)return;if(!['image/png','image/jpeg','image/webp'].includes(f.type)||f.size>20*1024*1024){$('stage').textContent='Use PNG/JPG/WEBP up to 20 MB.';$('i2vImage').value='';return;}showBlob(f);try{await saveBlob(f);}catch(e){$('stage').textContent='Could not save image in browser storage: '+e.message;}});",
 "$('removeImage').addEventListener('click',async()=>{window.__h3ChosenImage=null;$('i2vImage').value='';$('imagePreviewWrap').hidden=true;$('imagePreview').removeAttribute('src');try{await deleteBlob();}catch(e){}});",
 "(async()=>{try{const b=await readBlob();if(b)showBlob(b);}catch(e){}})();",
-"$('run').addEventListener('click',()=>{const w=Number($('width').value),h=Number($('height').value),f=Number($('frames').value),n=Number($('steps').value);if(!Number.isInteger(w)||!Number.isInteger(h)||w<256||h<256||w>1024||h>1024||w%32||h%32){$('stage').textContent='Width/height must be 256–1024 and multiples of 32.';return;}if(!Number.isInteger(f)||f<1||f>257){$('stage').textContent='Frames must be 1–257.';return;}if(!Number.isInteger(n)||n<1||n>100){$('stage').textContent='Steps must be 1–100.';return;}savePrefs();});",
+""
 "</script>"
 ].join("\n"));
 
@@ -147,6 +147,7 @@ def _run_test_with_optional_i2v(*args, image_path=None, run_config=None, **kwarg
     _worker_context.frames = c.get("frames", DEFAULT_FRAMES)
     _worker_context.steps = c.get("steps", EXPERIMENT_STEPS)
     _worker_context.tokens_per_frame = _tokens_per_frame(_worker_context.width, _worker_context.height)
+    test_app.STEPS = _worker_context.steps
     try:
         _original_experimental_worker(*args, **kwargs)
         with test_app._lock:
@@ -163,6 +164,7 @@ def _run_test_with_optional_i2v(*args, image_path=None, run_config=None, **kwarg
         _worker_context.width, _worker_context.height = DEFAULT_WIDTH, DEFAULT_HEIGHT
         _worker_context.frames, _worker_context.steps = DEFAULT_FRAMES, EXPERIMENT_STEPS
         _worker_context.tokens_per_frame = TOKENS_PER_FRAME
+        test_app.STEPS = EXPERIMENT_STEPS
         if image_path:
             try:
                 Path(image_path).unlink(missing_ok=True)
