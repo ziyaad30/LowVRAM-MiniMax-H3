@@ -905,6 +905,7 @@ class H3InferenceEngine:
 
                 # The active block computes on CUDA and returns hidden states
                 # to their original device (CPU baseline or CUDA-resident test).
+                forward_clock = time.perf_counter()
                 hidden = block(
                     hidden,
                     modulation_table,
