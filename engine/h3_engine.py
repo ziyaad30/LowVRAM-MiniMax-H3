@@ -924,11 +924,18 @@ class H3InferenceEngine:
                         ) if self.sparse_video_budget is not None else None
                     ),
                 )
+                if self.profile_transformer:
+                    torch.cuda.synchronize()
+                    self.profile_totals["block_forward"] += time.perf_counter() - forward_clock
             finally:
                 block.lora = None
                 # Return the block's norm buffers and projection device to CPU
                 # before the next block is staged.
+                offload_clock = time.perf_counter()
                 block.to(device="cpu")
+                if self.profile_transformer:
+                    torch.cuda.synchronize()
+                    self.profile_totals["block_offload"] += time.perf_counter() - offload_clock
 
             del modulation_table, adaln_indices
 
