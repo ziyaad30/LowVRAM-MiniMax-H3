@@ -98,9 +98,11 @@ test_app.PAGE = test_app.PAGE.replace(
     "const body=new FormData();for(const [k,v] of Object.entries({prompt:$('prompt').value,seed,budget,cudaRowTile,turboPath,turboStrength,mysticPath,mysticStrength,width:Number($('width').value),height:Number($('height').value),frames:Number($('frames').value),steps:Number($('steps').value)}))body.append(k,String(v));if(window.__h3ChosenImage){const ext=({ 'image/png':'.png','image/jpeg':'.jpg','image/webp':'.webp'})[window.__h3ChosenImage.type]||'.png';body.append('image',window.__h3ChosenImage,'first-frame'+ext);}const r=await fetch('/api/run',{method:'POST',body});"
 )
 
+test_app.PAGE = test_app.PAGE.replace('<option value="0.15" selected>15% sparse</option>', '<option value="0.15">15% sparse</option>').replace('<option value="0.30">30% sparse</option>', '<option value="0.30" selected>30% sparse</option>');
+
 test_app.PAGE = test_app.PAGE.replace("<b>480 × 480</b>", "<b>Configurable</b>").replace("<b>39 · 24 FPS</b>", "<b>User defined · 24 FPS</b>").replace("<b>Euler · 4 steps</b>", "<b>Euler · User defined</b>");
 
-test_app.PAGE = test_app.PAGE.replace("</style>", ".section-head{margin:18px 0 6px;padding-top:12px;border-top:1px solid #304054;color:#cbd8e8;font-size:10px;font-weight:900;letter-spacing:1px}.row.three{grid-template-columns:repeat(3,minmax(0,1fr))}.image-drop{min-height:122px;border:1px dashed #526982;border-radius:12px;background:#0d151f;display:flex;align-items:center;justify-content:center;padding:12px;cursor:pointer;text-align:center;color:#cbd8e8}.upload-mark{margin:0 auto 7px;width:32px;height:32px;border-radius:10px;background:#20364f;color:#a9cbff;font-size:23px;line-height:30px}.image-drop small{display:block;color:#8799af;font-size:11px;margin-top:5px}#imagePreviewWrap{display:flex;align-items:center;gap:12px}#imagePreviewWrap img{width:112px;height:112px;object-fit:cover;border-radius:9px;border:1px solid #344a63}.icon-button{width:36px;height:36px;padding:0;border-radius:50%;background:#42232d;color:#ffc0c9;font-size:24px;line-height:1;border:1px solid #77404e;cursor:pointer}@media(max-width:800px){.row.three{grid-template-columns:repeat(3,minmax(0,1fr))}}</style>");
+test_app.PAGE = test_app.PAGE.replace("</style>", "#imagePreviewWrap[hidden]{display:none!important}.section-head{margin:18px 0 6px;padding-top:12px;border-top:1px solid #304054;color:#cbd8e8;font-size:10px;font-weight:900;letter-spacing:1px}.row.three{grid-template-columns:repeat(3,minmax(0,1fr))}.image-drop{min-height:122px;border:1px dashed #526982;border-radius:12px;background:#0d151f;display:flex;align-items:center;justify-content:center;padding:12px;cursor:pointer;text-align:center;color:#cbd8e8}.upload-mark{margin:0 auto 7px;width:32px;height:32px;border-radius:10px;background:#20364f;color:#a9cbff;font-size:23px;line-height:30px}.image-drop small{display:block;color:#8799af;font-size:11px;margin-top:5px}#imagePreviewWrap{display:flex;align-items:center;gap:12px}#imagePreviewWrap img{width:112px;height:112px;object-fit:cover;border-radius:9px;border:1px solid #344a63}.icon-button{width:36px;height:36px;padding:0;border-radius:50%;background:#42232d;color:#ffc0c9;font-size:24px;line-height:1;border:1px solid #77404e;cursor:pointer}@media(max-width:800px){.row.three{grid-template-columns:repeat(3,minmax(0,1fr))}}</style>");
 test_app.PAGE = test_app.PAGE.replace("</script>", "\n".join([
 "const prefIds=['prompt','width','height','frames','steps','seed','budget','cudaRowTile','turboPath','turboStrength','mysticPath','mysticStrength'];",
 "const prefKey='h3.exp.vdn.preferences.v2',dbName='h3-exp-vdn-assets',storeName='images',imageKey='first-frame';",
@@ -110,7 +112,7 @@ test_app.PAGE = test_app.PAGE.replace("</script>", "\n".join([
 "async function saveBlob(b){const d=await openDb();await new Promise((ok,no)=>{const t=d.transaction(storeName,'readwrite');t.objectStore(storeName).put(b,imageKey);t.oncomplete=ok;t.onerror=()=>no(t.error);});d.close();}",
 "async function readBlob(){const d=await openDb();const b=await new Promise((ok,no)=>{const r=d.transaction(storeName).objectStore(storeName).get(imageKey);r.onsuccess=()=>ok(r.result||null);r.onerror=()=>no(r.error);});d.close();return b;}",
 "async function deleteBlob(){const d=await openDb();await new Promise((ok,no)=>{const t=d.transaction(storeName,'readwrite');t.objectStore(storeName).delete(imageKey);t.oncomplete=ok;t.onerror=()=>no(t.error);});d.close();}",
-"function showBlob(b){window.__h3ChosenImage=b;$('imagePreview').src=URL.createObjectURL(b);$('imageEmpty').hidden=true;$('imagePreviewWrap').hidden=false;}",
+"function showBlob(b){if(!b)return;window.__h3ChosenImage=b;const old=$("imagePreview").src;if(old.startsWith("blob:"))URL.revokeObjectURL(old);$("imagePreview").src=URL.createObjectURL(b);$("imageEmpty").hidden=true;$("imagePreviewWrap").hidden=false;}",
 "restorePrefs();prefIds.forEach(id=>$(id).addEventListener('input',savePrefs));",
 "$('imageDrop').addEventListener('click',e=>{if(!e.target.closest('#removeImage'))$('i2vImage').click();});",
 "$('i2vImage').addEventListener('change',async()=>{const f=$('i2vImage').files[0];if(!f)return;if(!['image/png','image/jpeg','image/webp'].includes(f.type)||f.size>20*1024*1024){$('stage').textContent='Use PNG/JPG/WEBP up to 20 MB.';$('i2vImage').value='';return;}showBlob(f);try{await saveBlob(f);}catch(e){$('stage').textContent='Could not save image in browser storage: '+e.message;}});",
@@ -200,7 +202,7 @@ def _experimental_api_run():
         seed = int(seed_raw)
         if float(seed_raw) != seed:
             raise ValueError()
-        budget = float(data.get("budget", "0.15"))
+        budget = float(data.get("budget", "0.30"))
         cuda_row_tile = int(data.get("cudaRowTile", str(test_app.DEFAULT_CUDA_ROW_TILE)))
         turbo_strength = float(data.get("turboStrength", "1"))
         mystic_strength = float(data.get("mysticStrength", "0.9"))
