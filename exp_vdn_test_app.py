@@ -95,7 +95,7 @@ test_app.PAGE = test_app.PAGE.replace(
     f"Euler · {EXPERIMENT_STEPS} steps",
 ).replace(
     "const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:$('prompt').value,seed,budget,cudaRowTile,turboPath,turboStrength,mysticPath,mysticStrength})});",
-    "const body=new FormData();for(const [k,v] of Object.entries({prompt:$('prompt').value,seed,budget,cudaRowTile,turboPath,turboStrength,mysticPath,mysticStrength,width:Number($('width').value),height:Number($('height').value),frames:Number($('frames').value),steps:Number($('steps').value)}))body.append(k,String(v));if(window.__h3ChosenImage)body.append('image',window.__h3ChosenImage,'first-frame');const r=await fetch('/api/run',{method:'POST',body});"
+    "const body=new FormData();for(const [k,v] of Object.entries({prompt:$('prompt').value,seed,budget,cudaRowTile,turboPath,turboStrength,mysticPath,mysticStrength,width:Number($('width').value),height:Number($('height').value),frames:Number($('frames').value),steps:Number($('steps').value)}))body.append(k,String(v));if(window.__h3ChosenImage){const ext=({ 'image/png':'.png','image/jpeg':'.jpg','image/webp':'.webp'})[window.__h3ChosenImage.type]||'.png';body.append('image',window.__h3ChosenImage,'first-frame'+ext);}const r=await fetch('/api/run',{method:'POST',body});"
 )
 
 test_app.PAGE = test_app.PAGE.replace("</style>", ".section-head{margin:18px 0 6px;padding-top:12px;border-top:1px solid #304054;color:#cbd8e8;font-size:10px;font-weight:900;letter-spacing:1px}.row.three{grid-template-columns:repeat(3,minmax(0,1fr))}#imagePreviewWrap img{border:1px solid #344a63} @media(max-width:800px){.row.three{grid-template-columns:repeat(3,minmax(0,1fr))}}</style>");
