@@ -84,6 +84,7 @@ class H3Pipeline:
         sparse_video_budget: float | None = None,
         sparse_video_budget_fixed: bool = False,
         profile_transformer: bool = False,
+        projection_matmul_dtype: str = "float32",
         lora_path: str | Path | None = None,
         lora_strength: float = 1.0,
         mystic_lora_path: str | Path | None = None,
@@ -252,6 +253,7 @@ class H3Pipeline:
                 sparse_video_budget=sparse_video_budget,
                 sparse_video_budget_fixed=sparse_video_budget_fixed,
                 profile_transformer=profile_transformer,
+                projection_matmul_dtype=projection_matmul_dtype,
                 lora=lora,
                 progress_callback=report_progress,
             )
