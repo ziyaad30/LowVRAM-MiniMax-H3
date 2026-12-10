@@ -146,7 +146,7 @@ $('run').onclick=async()=>{
   const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:$('prompt').value,frames,steps})});
   const d=await r.json();if(!r.ok)throw Error(d.error||'Could not start test');
   await refresh();if(!poll)poll=setInterval(refresh,1000);
- }catch(e){$('report').textContent='FAILED\\n'+e.message;}
+ }catch(e){$('report').textContent='FAILED\n'+e.message;}
 };
 $('cancel').onclick=async()=>{try{await fetch('/api/cancel',{method:'POST'});await refresh();}catch(e){}};
 refresh();setInterval(()=>{if(!poll)refresh();},3000);
@@ -286,9 +286,15 @@ def run_test():
     prompt = str(data.get("prompt", "")).strip()
     if not prompt:
         return jsonify({"error": "Enter a prompt."}), 400
+    raw_frames = data.get("frames", TEST_FRAMES)
+    raw_steps = data.get("steps", TEST_STEPS)
     try:
-        frames = int(data.get("frames", TEST_FRAMES))
-        steps = int(data.get("steps", TEST_STEPS))
+        frames = int(raw_frames)
+        steps = int(raw_steps)
+        if isinstance(raw_frames, bool) or isinstance(raw_steps, bool):
+            raise ValueError("Boolean values are not valid counts.")
+        if float(raw_frames) != frames or float(raw_steps) != steps:
+            raise ValueError("Counts must be whole numbers.")
     except (TypeError, ValueError, OverflowError):
         return jsonify({"error": "Frames and steps must be whole numbers."}), 400
     if frames < 1 or steps < 1:
