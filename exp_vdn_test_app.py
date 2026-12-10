@@ -89,7 +89,7 @@ test_app.PAGE = test_app.PAGE.replace(
     "T2V / I2V · optional first-frame image · 480",
 ).replace(
     '<label for="seed">SEED (-1 = RANDOM)</label>',
-    '<label for="i2vImage">FIRST-FRAME IMAGE · OPTIONAL (I2V)</label><input id="i2vImage" type="file" accept="image/png,image/jpeg,image/webp"><div class="path">Leave empty for text-to-video. Uploaded image is used as frame-zero conditioning.</div>\n  <label for="seed">SEED (-1 = RANDOM)</label>',
+    '<label for="i2vImage">FIRST-FRAME IMAGE · OPTIONAL (I2V)</label><input id="i2vImage" type="file" accept="image/png,image/jpeg,image/webp"><div class="path">Optional first frame · preview and remove below.</div><div id="imagePreviewWrap" hidden><img id="imagePreview" style="width:112px;height:112px;object-fit:cover;border-radius:9px;margin-top:8px"><button type="button" id="removeImage" class="cancel" style="margin-left:8px">REMOVE IMAGE</button></div>\n  <div class="section-head">GENERATION SETTINGS</div><div class="row three"><div><label for="width">WIDTH</label><input id="width" type="number" min="256" max="1024" step="32" value="480"></div><div><label for="height">HEIGHT</label><input id="height" type="number" min="256" max="1024" step="32" value="480"></div><div><label for="frames">FRAMES</label><input id="frames" type="number" min="1" max="257" value="39"></div></div><div class="row"><div><label for="steps">DENOISING STEPS</label><input id="steps" type="number" min="1" max="100" value="4"></div></div>\n  <label for="seed">SEED (-1 = RANDOM)</label>',
 ).replace(
     "Euler · 4 steps",
     f"Euler · {EXPERIMENT_STEPS} steps",
