@@ -30,23 +30,19 @@ DeltaNet branch or change model weights.
 
 ## Run
 
-From the repository root, after switching to this branch:
+Open `exp_vdn_test_app.py` in PyCharm and click **Run**. The experimental
+app opens at http://127.0.0.1:7875. It defaults to one denoising step; change
+`EXPERIMENT_STEPS` near the top of the launcher when you want a longer run.
+Change `WINDOW_RADIUS` there to test a different local temporal window.
 
-```powershell
-python exp_vdn_test_app.py
-```
+### Optional I2V
 
-Open http://127.0.0.1:7875. The experimental app defaults to **one denoising
-step** so the first test takes roughly one transformer pass rather than a
-full multi-step generation. Set `EXP_VDN_STEPS=4` for a four-step comparison.
-
-Optional local-window radius (in latent video frames; default 1):
-
-```powershell
-$env:EXP_VDN_WINDOW_RADIUS = "2"
-$env:EXP_VDN_STEPS = "4"
-python exp_vdn_test_app.py
-```
+The experimental UI accepts an optional first-frame image (PNG, JPG or WEBP,
+up to 20 MB). Leave it empty for T2V. When supplied, the upload is passed to
+the existing `H3Pipeline.generate(image_path=...)` first-frame conditioning
+path; image encoding and keyframe conditioning are not reimplemented. The
+temporary upload is deleted when the generation worker finishes. The
+frame-aware attention patch remains the only model-side experiment.
 
 The original `python test_app.py` remains unchanged and continues to use the
 original routing implementation on port 7874.
