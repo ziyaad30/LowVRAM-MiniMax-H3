@@ -1339,10 +1339,17 @@ class TiledGGUFLinear(torch.nn.Module):
                     packed_array = np.frombuffer(raw, dtype=np.uint8)
                     packed = torch.from_numpy(packed_array.copy()).to(device=self.device)
                     row_bytes = (self.input_width // 256) * Q4K_BLOCK_BYTES
+                    fused_start = torch.cuda.Event(enable_timing=True) if profile_stages else None
+                    fused_end = torch.cuda.Event(enable_timing=True) if profile_stages else None
+                    if fused_start is not None:
+                        fused_start.record()
                     _q4k_fused_gemm(
                         activation, packed, output, row_start, rows,
                         self.input_width, row_bytes,
                     )
+                    if fused_end is not None:
+                        fused_end.record()
+                        matmul_events.append((fused_start, fused_end))
                     del packed
                     weight = None
                 elif self.device.type == "cuda" and self.ggml_type in (TYPE_Q2_K, TYPE_Q3_K, TYPE_Q4_K):
