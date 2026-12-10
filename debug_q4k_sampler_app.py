@@ -145,7 +145,8 @@ async function refresh(){
 }
 function updateDuration(){const f=Math.max(0,Number($('frames').value)||0);$('duration').textContent=f+' frames · '+(f/24).toFixed(2)+' seconds at 24 FPS';}
 function updateResolution(){$('resolution').textContent=($('width').value||'—')+' × '+($('height').value||'—');}
-$('frames').addEventListener('input',updateDuration);$('width').addEventListener('input',updateResolution);$('height').addEventListener('input',updateResolution);updateDuration();updateResolution();
+function updateSeed(){$('seedDisplay').textContent=$('seed').value==='-1'?'Random':($('seed').value||'—');}
+$('frames').addEventListener('input',updateDuration);$('width').addEventListener('input',updateResolution);$('height').addEventListener('input',updateResolution);$('seed').addEventListener('input',updateSeed);updateDuration();updateResolution();updateSeed();
 $('run').onclick=async()=>{
  const width=Number($('width').value),height=Number($('height').value),frames=Number($('frames').value),steps=Number($('steps').value),seed=Number($('seed').value),turboStrength=Number($('turboStrength').value),turboPath=$('turboPath').value.trim();
  if(!Number.isInteger(width)||width<32||width%32!==0||!Number.isInteger(height)||height<32||height%32!==0){$('report').textContent='Width and height must be whole numbers and multiples of 32 (minimum 32).';return;}
