@@ -72,6 +72,7 @@ button.cancel{background:#42232d;color:#ffb3c0;border:1px solid #77404e}
 .fill{height:100%;width:0;background:linear-gradient(90deg,#548de7,#8bb6ff);transition:width .2s}
 .meta{display:flex;justify-content:space-between;gap:12px;color:#9cabc0;font-size:11px;margin-top:8px}
 #stage{font-weight:750;color:#dce8f8;margin-top:14px}
+#validationError{margin-top:12px;padding:11px 13px;border:1px solid #b94b4b;border-radius:9px;background:#351b20;color:#ffd9dc;font-weight:700;white-space:pre-wrap}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1119;border:1px solid #29394c;border-radius:9px;padding:13px;color:#c8d7e9;font:11px/1.55 Consolas,monospace;max-height:420px;overflow:auto}
 textarea{width:100%;min-height:82px;resize:vertical;background:#0b1119;border:1px solid #344255;border-radius:8px;color:#e8edf5;padding:10px;font:13px/1.5 Segoe UI,Arial}
 .controls{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}.control label{display:block;color:#91a0b4;font-size:10px;font-weight:800;letter-spacing:1px;margin-bottom:6px}.control input,.control select{width:100%;background:#0b1119;border:1px solid #344255;border-radius:8px;color:#e8edf5;padding:11px;font:15px Segoe UI,Arial}.control.full{grid-column:1/-1}.image-endpoint-grid{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.image-endpoint{min-width:0;display:flex;flex-direction:column;gap:10px}.image-endpoint .image-thumb{max-width:none;height:190px}.result-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}.image-thumb[hidden]{display:none}.image-thumb{position:relative;display:inline-flex;align-items:center;justify-content:center;width:100%;max-width:320px;height:190px;background:#080d13;border:1px solid #344255;border-radius:9px;overflow:hidden}.image-thumb img{display:block;max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain}.remove-image{position:absolute;top:8px;right:8px;width:30px;height:30px;padding:0;border-radius:50%;background:#202b39;color:#fff;border:1px solid #718096;font-size:21px;line-height:1;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px #0009}.remove-image:hover{background:#713746}.result-head button{padding:8px 12px;font-size:11px}
@@ -137,6 +138,7 @@ video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:1
  <div class="track"><div class="fill" id="fill"></div></div>
  <div class="meta"><span id="blocks">0 / 50 transformer blocks</span><span id="percent">0%</span></div>
  <div id="stage">Ready to run.</div>
+ <div id="validationError" role="alert" aria-live="assertive" hidden></div>
 </section>
 <section class="panel results-panel" id="videoPanel" hidden>
  <pre id="report" hidden></pre>
@@ -181,6 +183,7 @@ function updateDuration(){const f=Math.max(0,Number($('frames').value)||0);$('du
 function updateResolution(){$('resolution').textContent=($('width').value||'—')+' × '+($('height').value||'—');}
 function updateSeed(){$('seedDisplay').textContent=$('seed').value==='-1'?'Random':($('seed').value||'—');}
 function updateAttention(){$('attentionDisplay').textContent=$('sparseBudget').value==='1'?'Fixed · Dense (100%)':'Fixed · '+(Number($('sparseBudget').value)*100)+'% sparse';}
+function showRunError(message){const box=$('validationError');box.textContent=message;box.hidden=false;}
 inputIds.forEach(id=>$(id).addEventListener('input',persistInputs));
 function clearSelectedImage(which){
  const first=which==='first',input=$(first?'imageInput':'lastImageInput'),preview=$(first?'imagePreview':'lastImagePreview'),thumb=$(first?'imageThumb':'lastImageThumb');
@@ -208,20 +211,20 @@ $('run').onclick=async()=>{
  const imageData=rememberedImageData,lastImageData=rememberedLastImageData,mode=(imageData||lastImageData)?'FL2VA':'T2V';
  const width=Number($('width').value),height=Number($('height').value),frames=Number($('frames').value),steps=Number($('steps').value),seed=Number($('seed').value),sparseBudget=Number($('sparseBudget').value),videoShift=Number($('videoShift').value),audioShift=Number($('audioShift').value),turboStrength=Number($('turboStrength').value),turboPath=$('turboPath').value.trim(),mysticStrength=Number($('mysticStrength').value),mysticPath=$('mysticPath').value.trim();
  persistInputs();
- if(!Number.isInteger(width)||width<32||width%32!==0||!Number.isInteger(height)||height<32||height%32!==0){$('report').textContent='Width and height must be whole numbers and multiples of 32 (minimum 32).';return;}
- if(!Number.isInteger(seed)||seed< -1){$('report').textContent='Seed must be -1 (random) or a whole number greater than or equal to 0.';return;}
- if(!Number.isInteger(frames)||frames<5||(frames-5)%17!==0){$('report').textContent='Frames must be 5 + 17*n (5, 22, 39, 56, …).';return;}
- if(!Number.isInteger(steps)||steps<1){$('report').textContent='Enter a whole step count greater than 0.';return;}
- if(![0.15,0.20,0.25,0.30,0.40,0.50,1.00].includes(sparseBudget)){$('report').textContent='Select a supported sparse attention budget.';return;}
- if(!Number.isFinite(videoShift)||videoShift<0||!Number.isFinite(audioShift)||audioShift<0){$('report').textContent='Video and audio shifts must be finite, non-negative numbers.';return;}
- if(!Number.isFinite(turboStrength)||turboStrength<0){$('report').textContent='Turbo strength must be a non-negative number.';return;}
- if(!Number.isFinite(mysticStrength)||mysticStrength<0){$('report').textContent='Mystic-V5 strength must be a non-negative number.';return;}
- $('report').textContent='';$('videoPanel').hidden=true;$('video').removeAttribute('src');$('video').load();
+ if(!Number.isInteger(width)||width<32||width%32!==0||!Number.isInteger(height)||height<32||height%32!==0){showRunError('Invalid resolution: width and height must each be whole numbers, at least 32, and multiples of 32.');return;}
+ if(!Number.isInteger(seed)||seed< -1){showRunError('Seed must be -1 (random) or a whole number greater than or equal to 0.');return;}
+ if(!Number.isInteger(frames)||frames<5||(frames-5)%17!==0){showRunError('Frames must be 5 + 17*n (5, 22, 39, 56, …).');return;}
+ if(!Number.isInteger(steps)||steps<1){showRunError('Enter a whole step count greater than 0.');return;}
+ if(![0.15,0.20,0.25,0.30,0.40,0.50,1.00].includes(sparseBudget)){showRunError('Select a supported sparse attention budget.');return;}
+ if(!Number.isFinite(videoShift)||videoShift<0||!Number.isFinite(audioShift)||audioShift<0){showRunError('Video and audio shifts must be finite, non-negative numbers.');return;}
+ if(!Number.isFinite(turboStrength)||turboStrength<0){showRunError('Turbo strength must be a non-negative number.');return;}
+ if(!Number.isFinite(mysticStrength)||mysticStrength<0){showRunError('Mystic-V5 strength must be a non-negative number.');return;}
+ $('validationError').hidden=true;$('validationError').textContent='';$('report').textContent='';$('videoPanel').hidden=true;$('video').removeAttribute('src');$('video').load();
  try{
   const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode,image_data_url:imageData,last_image_data_url:lastImageData,prompt:$('prompt').value,width,height,frames,steps,seed,video_shift:videoShift,audio_shift:audioShift,turbo_lora_path:turboPath,turbo_lora_strength:turboStrength,mystic_lora_path:mysticPath,mystic_lora_strength:mysticStrength,sparse_video_budget:sparseBudget})});
   const d=await r.json();if(!r.ok)throw Error(d.error||'Could not start test');
   await refresh();if(!poll)poll=setInterval(refresh,1000);
- }catch(e){$('report').textContent='FAILED\n'+e.message;}
+ }catch(e){showRunError('FAILED: '+e.message);}
 };
 $('cancel').onclick=async()=>{try{await fetch('/api/cancel',{method:'POST'});await refresh();}catch(e){}};
 refresh();
