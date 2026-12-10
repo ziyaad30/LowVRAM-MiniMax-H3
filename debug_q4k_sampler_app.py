@@ -7,6 +7,7 @@ Uses the existing H3Pipeline; no alternate engine or test/report files.
 from __future__ import annotations
 
 import math
+import secrets
 import threading
 import time
 from pathlib import Path
@@ -21,8 +22,6 @@ from engine.h3_sparse_native.attention import smoke_test
 Q4_MODEL_PATH = SETTINGS.model_path.with_name(
     SETTINGS.model_path.name.replace("Q3_K", "Q4_K")
 )
-TEST_WIDTH = 480
-TEST_HEIGHT = 480
 TEST_FRAMES = 39
 TEST_FPS = 24
 TEST_STEPS = 1
@@ -81,22 +80,25 @@ video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:1
 <section class="panel">
  <div class="grid">
   <div class="metric"><span>MODEL</span><b>Q4_K</b></div>
-  <div class="metric"><span>RESOLUTION</span><b>480 × 480</b></div>
+  <div class="metric"><span>RESOLUTION</span><b id="resolution">480 × 480</b></div>
   <div class="metric"><span>FPS</span><b>24</b></div>
   <div class="metric"><span>SAMPLER</span><b>Euler</b></div>
-  <div class="metric"><span>SEED</span><b>42</b></div>
+  <div class="metric"><span>SEED</span><b id="seedDisplay">42</b></div>
   <div class="metric"><span>ATTENTION</span><b>30% sparse</b></div>
  </div>
  <div class="controls">
-  <div class="control"><label for="frames">FRAME COUNT</label><input id="frames" type="number" min="1" step="1" value="39"></div>
+  <div class="control"><label for="width">WIDTH</label><input id="width" type="number" min="32" step="32" value="480"></div>
+  <div class="control"><label for="height">HEIGHT</label><input id="height" type="number" min="32" step="32" value="480"></div>
+  <div class="control"><label for="frames">FRAME COUNT</label><input id="frames" type="number" min="5" step="17" value="39"></div>
   <div class="control"><label for="steps">SAMPLING STEPS</label><input id="steps" type="number" min="1" step="1" value="1"></div>
+  <div class="control"><label for="seed">SEED (-1 = RANDOM)</label><input id="seed" type="number" min="-1" step="1" value="42"></div>
  </div>
  <p class="sub" id="duration" style="margin:8px 0 0">39 frames · 1.63 seconds at 24 FPS</p>
  <div class="controls">
   <div class="control full"><label for="turboPath">FL2VA TURBO LoRA PATH · OPTIONAL</label><input id="turboPath" type="text" placeholder="Full path to the FL2VA Turbo .safetensors file"></div>
   <div class="control"><label for="turboStrength">TURBO STRENGTH</label><input id="turboStrength" type="number" min="0" step="0.05" value="1"></div>
  </div>
- <p class="sub" style="margin:8px 0 0">Leave the path empty to run without Turbo. Use the FL2VA Turbo file, not the REF2VA-specific Turbo adapter.</p>
+ <p class="sub" style="margin:8px 0 0">Leave the path empty to run without Turbo.</p>
  <p class="sub" style="margin:15px 0 7px">PROMPT</p>
  <textarea id="prompt">A cinematic close-up of a musician playing piano in a warmly lit room, natural performance and synchronized sound.</textarea>
  <div class="actions">
@@ -142,15 +144,18 @@ async function refresh(){
  }catch(e){$('stage').textContent='Status connection lost: '+e.message;}
 }
 function updateDuration(){const f=Math.max(0,Number($('frames').value)||0);$('duration').textContent=f+' frames · '+(f/24).toFixed(2)+' seconds at 24 FPS';}
-$('frames').addEventListener('input',updateDuration);updateDuration();
+function updateResolution(){$('resolution').textContent=($('width').value||'—')+' × '+($('height').value||'—');}
+$('frames').addEventListener('input',updateDuration);$('width').addEventListener('input',updateResolution);$('height').addEventListener('input',updateResolution);updateDuration();updateResolution();
 $('run').onclick=async()=>{
- const frames=Number($('frames').value),steps=Number($('steps').value),turboStrength=Number($('turboStrength').value),turboPath=$('turboPath').value.trim();
+ const width=Number($('width').value),height=Number($('height').value),frames=Number($('frames').value),steps=Number($('steps').value),seed=Number($('seed').value),turboStrength=Number($('turboStrength').value),turboPath=$('turboPath').value.trim();
+ if(!Number.isInteger(width)||width<32||width%32!==0||!Number.isInteger(height)||height<32||height%32!==0){$('report').textContent='Width and height must be whole numbers and multiples of 32 (minimum 32).';return;}
+ if(!Number.isInteger(seed)||seed< -1){$('report').textContent='Seed must be -1 (random) or a whole number greater than or equal to 0.';return;}
  if(!Number.isInteger(frames)||frames<5||(frames-5)%17!==0){$('report').textContent='Frames must be 5 + 17*n (5, 22, 39, 56, …).';return;}
  if(!Number.isInteger(steps)||steps<1){$('report').textContent='Enter a whole step count greater than 0.';return;}
  if(!Number.isFinite(turboStrength)||turboStrength<0){$('report').textContent='Turbo strength must be a non-negative number.';return;}
  $('report').textContent='Starting Q4_K test…';$('video').hidden=true;$('video').removeAttribute('src');$('video').load();
  try{
-  const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:$('prompt').value,frames,steps,turbo_lora_path:turboPath,turbo_lora_strength:turboStrength})});
+  const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:$('prompt').value,width,height,frames,steps,seed,turbo_lora_path:turboPath,turbo_lora_strength:turboStrength})});
   const d=await r.json();if(!r.ok)throw Error(d.error||'Could not start test');
   await refresh();if(!poll)poll=setInterval(refresh,1000);
  }catch(e){$('report').textContent='FAILED\n'+e.message;}
@@ -161,10 +166,11 @@ $('copyResult').onclick=async()=>{const value=$('report').textContent;try{await 
 </script></body></html>"""
 
 
-def _run_test(prompt: str, frames: int, steps: int, turbo_lora_path: str, turbo_lora_strength: float) -> None:
+def _run_test(prompt: str, width: int, height: int, frames: int, steps: int, seed: int, turbo_lora_path: str, turbo_lora_strength: float) -> None:
     global _active_pipeline
     started = time.perf_counter()
     pipeline = None
+    actual_seed = secrets.randbelow(2**32) if seed == -1 else seed
 
     def on_progress(done: int, total: int) -> None:
         with _lock:
@@ -212,12 +218,12 @@ def _run_test(prompt: str, frames: int, steps: int, turbo_lora_path: str, turbo_
         on_stage("Loading Q4_K FL2VA checkpoint and encoding prompt")
         result = pipeline.generate(
             prompt=prompt,
-            width=TEST_WIDTH,
-            height=TEST_HEIGHT,
+            width=width,
+            height=height,
             frames=frames,
             fps=TEST_FPS,
             steps=steps,
-            seed=TEST_SEED,
+            seed=actual_seed,
             video_shift=6.0 if turbo_lora_path else 12.0,
             audio_shift=3.0,
             sampler=TEST_SAMPLER,
@@ -238,15 +244,15 @@ def _run_test(prompt: str, frames: int, steps: int, turbo_lora_path: str, turbo_
             "format": "Q4_K",
             "test": {
                 "mode": "FL2VA",
-                "width": TEST_WIDTH,
-                "height": TEST_HEIGHT,
+                "width": width,
+                "height": height,
                 "frames": frames,
                 "fps": TEST_FPS,
                 "steps": steps,
                 "sampler": TEST_SAMPLER,
                 "video_shift": 6.0 if turbo_lora_path else 12.0,
                 "audio_shift": 3.0,
-                "seed": TEST_SEED,
+                "seed": actual_seed,
             },
             "attention": "Kitchen INT8 sparse 64Q x 32KV · 30%",
             "turbo_lora": result.get("lora"),
@@ -301,17 +307,27 @@ def run_test():
     prompt = str(data.get("prompt", "")).strip()
     if not prompt:
         return jsonify({"error": "Enter a prompt."}), 400
+    raw_width = data.get("width", 480)
+    raw_height = data.get("height", 480)
     raw_frames = data.get("frames", TEST_FRAMES)
     raw_steps = data.get("steps", TEST_STEPS)
+    raw_seed = data.get("seed", TEST_SEED)
     try:
+        width = int(raw_width)
+        height = int(raw_height)
         frames = int(raw_frames)
         steps = int(raw_steps)
-        if isinstance(raw_frames, bool) or isinstance(raw_steps, bool):
+        seed = int(raw_seed)
+        if any(isinstance(v, bool) for v in (raw_width, raw_height, raw_frames, raw_steps, raw_seed)):
             raise ValueError("Boolean values are not valid counts.")
-        if float(raw_frames) != frames or float(raw_steps) != steps:
+        if any(float(raw) != parsed for raw, parsed in ((raw_width,width),(raw_height,height),(raw_frames,frames),(raw_steps,steps),(raw_seed,seed))):
             raise ValueError("Counts must be whole numbers.")
     except (TypeError, ValueError, OverflowError):
-        return jsonify({"error": "Frames and steps must be whole numbers."}), 400
+        return jsonify({"error": "Width, height, frames, steps and seed must be whole numbers."}), 400
+    if width < 32 or width % 32 != 0 or height < 32 or height % 32 != 0:
+        return jsonify({"error": "Width and height must be multiples of 32 (minimum 32)."}), 400
+    if seed < -1:
+        return jsonify({"error": "Seed must be -1 (random) or greater than or equal to 0."}), 400
     if frames < 5 or (frames - 5) % 17 != 0:
         return jsonify({"error": "Frames must be 5 + 17*n (5, 22, 39, 56, ...)."}), 400
     if steps < 1:
@@ -338,7 +354,7 @@ def run_test():
         )
     threading.Thread(
         target=_run_test,
-        args=(prompt, frames, steps, turbo_lora_path, turbo_lora_strength),
+        args=(prompt, width, height, frames, steps, seed, turbo_lora_path, turbo_lora_strength),
         daemon=True,
         name="h3-q4k-sampler-test",
     ).start()
