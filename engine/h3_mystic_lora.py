@@ -147,3 +147,16 @@ class MysticV5LoRA:
     def load_global(self, target: str, device="cpu"):
         a, b = self._load_pair(self._global_prefix(target), device)
         return MysticGlobalAdapter(a, b, self.scale, device)
+
+    def summary(self) -> dict:
+        return {
+            "status": "validated_and_applied",
+            "file": self.path.name,
+            "tensor_count": self.tensor_count,
+            "transformer_blocks": self.block_count,
+            "global_audio_targets": self.global_targets,
+            "rank": RANK,
+            "alpha_assumption": "alpha=rank=16; no alpha tensors; training metadata ignored",
+            "strength": self.strength,
+            "gate_value_order": "checkpoint order preserved",
+        }
