@@ -1129,6 +1129,36 @@ def _q4k_fused_gemm(activation, packed, output, row_offset, row_count, input_wid
     )
 
 
+@torch.inference_mode()
+def test_q4k_fused_gemm():
+    """CUDA correctness gate for the experimental fused Q4_K projection."""
+    if not torch.cuda.is_available():
+        raise RuntimeError("CUDA is required for the fused Q4_K test")
+    if _triton is None:
+        raise RuntimeError("Triton is required for the fused Q4_K test")
+    rng = np.random.default_rng(20261210)
+    rows, tokens, width = 17, 19, 512
+    raw = rng.integers(0, 256, size=rows * (width // 256) * Q4K_BLOCK_BYTES, dtype=np.uint8)
+    blocks = raw.reshape(rows * (width // 256), Q4K_BLOCK_BYTES)
+    factors = rng.uniform(0.001, 0.05, size=(len(blocks), 2)).astype("<f2")
+    blocks[:, :4] = factors.view(np.uint8).reshape(-1, 4)
+    decoded = _decode_q4k_torch(raw.tobytes(), rows, width, "cpu")
+    x = torch.from_numpy(rng.standard_normal((tokens, width), dtype=np.float32)).cuda()
+    expected = x @ decoded.cuda().T
+    packed = torch.from_numpy(raw.copy()).cuda()
+    actual = torch.empty((tokens, rows), dtype=torch.float32, device="cuda")
+    _q4k_fused_gemm(x, packed, actual, 0, rows, width, (width // 256) * Q4K_BLOCK_BYTES)
+    torch.cuda.synchronize()
+    max_error = float((actual - expected).abs().max().item())
+    scale = max(float(expected.abs().max().item()), 1.0)
+    scaled_error = max_error / scale
+    if not math.isfinite(scaled_error) or scaled_error > 2e-4:
+        raise RuntimeError(f"Fused Q4_K parity failed: max_abs={max_error:.3e}, scaled={scaled_error:.3e}")
+    del decoded, x, expected, packed, actual
+    torch.cuda.empty_cache()
+    return {"passed": True, "max_abs_error": max_error, "scaled_max_error": scaled_error}
+
+
 # ============================================================
 # OTHER GGML WEIGHT DECODERS
 # ============================================================
