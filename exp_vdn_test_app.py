@@ -96,6 +96,7 @@ test_app.PAGE = test_app.PAGE.replace(
     "const body=new FormData();body.append('prompt',$('prompt').value);body.append('seed',String(seed));body.append('budget',String(budget));body.append('cudaRowTile',String(cudaRowTile));body.append('turboPath',turboPath);body.append('turboStrength',String(turboStrength));body.append('mysticPath',mysticPath);body.append('mysticStrength',String(mysticStrength));if($('i2vImage').files[0])body.append('image',$('i2vImage').files[0]);const r=await fetch('/api/run',{method:'POST',body});"
 )
 test_app.PORT = 7875
+test_app.app.config["MAX_CONTENT_LENGTH"] = 21 * 1024 * 1024
 
 # Inject the optional uploaded image into the existing pipeline call only for
 # this worker thread. The original T2V worker, pipeline, and production files
