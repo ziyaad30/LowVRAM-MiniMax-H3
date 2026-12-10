@@ -559,7 +559,7 @@ class H3InferenceEngine:
         for block in self.transformer_blocks:
             block.use_triton_attention = self.use_triton_attention
             block.profile_timing = self.profile_transformer
-            block.profile_totals = {"attention": 0.0, "mlp": 0.0}
+            block.profile_totals = {"attention": 0.0, "mlp": 0.0, "qkv_proj": 0.0, "out_proj": 0.0, "fc1_proj": 0.0, "fc2_proj": 0.0}
         self.seed = int(seed)
         self.lora = lora
         self.trim_working_set = bool(trim_working_set)
@@ -1021,6 +1021,17 @@ class H3InferenceEngine:
                 f"block_forward_unattributed={max(0.0, self.profile_totals['block_forward']-attention-mlp):.2f}s | "
                 f"block_offload={self.profile_totals['block_offload']:.2f}s | "
                 f"50_blocks={transformer_elapsed:.2f}s",
+                flush=True,
+            )
+            projection_times = {
+                name: sum(block.profile_totals[name] for block in self.transformer_blocks)
+                for name in ("qkv_proj", "out_proj", "fc1_proj", "fc2_proj")
+            }
+            print(
+                f"[H3 PROFILE DETAIL] qkv_proj={projection_times['qkv_proj']:.2f}s | "
+                f"out_proj={projection_times['out_proj']:.2f}s | "
+                f"fc1_proj={projection_times['fc1_proj']:.2f}s | "
+                f"fc2_proj={projection_times['fc2_proj']:.2f}s",
                 flush=True,
             )
         if self.print_block_progress:
