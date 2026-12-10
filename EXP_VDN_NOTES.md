@@ -31,9 +31,10 @@ DeltaNet branch or change model weights.
 ## Run
 
 Open `exp_vdn_test_app.py` in PyCharm and click **Run**. The experimental
-app opens at http://127.0.0.1:7875. It defaults to one denoising step; change
-`EXPERIMENT_STEPS` near the top of the launcher when you want a longer run.
-Change `WINDOW_RADIUS` there to test a different local temporal window.
+app opens at http://127.0.0.1:7875. The UI defaults to the known-good 480x480, 39-frame, 4-step setup. Width,
+height, frame count and denoising steps are editable per run. Change
+`WINDOW_RADIUS` near the top of the launcher only when testing a different
+local temporal window.
 
 ### Optional I2V
 
