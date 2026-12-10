@@ -99,7 +99,7 @@ video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:1
   <div class="control"><label for="frames">FRAME COUNT</label><input id="frames" type="number" min="5" step="17" value="39"></div>
   <div class="control"><label for="steps">SAMPLING STEPS</label><input id="steps" type="number" min="1" step="1" value="1"></div>
   <div class="control"><label for="seed">SEED (-1 = RANDOM)</label><input id="seed" type="number" min="-1" step="1" value="42"></div>
-  <div class="control"><label for="sparseBudget">SPARSE ATTENTION</label><select id="sparseBudget"><option value="0.15">15% sparse</option><option value="0.20">20% sparse</option><option value="0.25">25% sparse</option><option value="0.30" selected>30% sparse</option><option value="0.40">40% sparse</option><option value="0.50">50% sparse</option><option value="1.00">Dense (100%)</option></select></div>
+  <div class="control"><label for="sparseBudget">FIXED SPARSE ATTENTION</label><select id="sparseBudget"><option value="0.15">15% sparse</option><option value="0.20">20% sparse</option><option value="0.25">25% sparse</option><option value="0.30" selected>30% sparse</option><option value="0.40">40% sparse</option><option value="0.50">50% sparse</option><option value="1.00">Dense (100%)</option></select></div>
  </div>
  <p class="sub" id="duration" style="margin:8px 0 0">39 frames · 1.63 seconds at 24 FPS</p>
  <div class="controls">
@@ -134,9 +134,10 @@ const $=id=>document.getElementById(id);
 let poll=null;
 let rememberedImageData=null;
 const storageKey="lowvram_minimax_h3_q4k_sampler_v1";
+const fixedSparseDefaultKey="lowvram_minimax_h3_fixed_sparse_default_v1";
 const inputIds=["width","height","frames","steps","seed","sparseBudget","turboPath","turboStrength","mysticPath","mysticStrength","prompt"];
 function persistInputs(){const values={};for(const id of inputIds)values[id]=$(id).value;values.imageData=rememberedImageData;try{localStorage.setItem(storageKey,JSON.stringify(values));}catch(e){$("stage").textContent="Settings saved; selected image is too large for browser storage.";}}
-function restoreInputs(){try{const v=JSON.parse(localStorage.getItem(storageKey)||"{}");for(const id of inputIds)if(v[id]!==undefined)$(id).value=v[id];rememberedImageData=v.imageData||null;if(rememberedImageData){$("imagePreview").src=rememberedImageData;$("imageThumb").hidden=false;}}catch(e){localStorage.removeItem(storageKey);}}
+function restoreInputs(){try{const v=JSON.parse(localStorage.getItem(storageKey)||"{}");for(const id of inputIds)if(v[id]!==undefined)$(id).value=v[id];if(localStorage.getItem(fixedSparseDefaultKey)!=="1"){$("sparseBudget").value="0.30";localStorage.setItem(fixedSparseDefaultKey,"1");}rememberedImageData=v.imageData||null;if(rememberedImageData){$("imagePreview").src=rememberedImageData;$("imageThumb").hidden=false;}}catch(e){localStorage.removeItem(storageKey);}}
 const clock=s=>{s=Math.max(0,Math.floor(Number(s)||0));return [Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(v=>String(v).padStart(2,'0')).join(':')};
 function render(s){
  const active=!!s.worker_active||['queued','running','cancelling'].includes(s.state);
@@ -163,7 +164,7 @@ async function refresh(){
 function updateDuration(){const f=Math.max(0,Number($('frames').value)||0);$('duration').textContent=f+' frames · '+(f/24).toFixed(2)+' seconds at 24 FPS';}
 function updateResolution(){$('resolution').textContent=($('width').value||'—')+' × '+($('height').value||'—');}
 function updateSeed(){$('seedDisplay').textContent=$('seed').value==='-1'?'Random':($('seed').value||'—');}
-function updateAttention(){$('attentionDisplay').textContent=$('sparseBudget').value==='1'?'Dense (100%)':(Number($('sparseBudget').value)*100)+'% sparse';}
+function updateAttention(){$('attentionDisplay').textContent=$('sparseBudget').value==='1'?'Fixed · Dense (100%)':'Fixed · '+(Number($('sparseBudget').value)*100)+'% sparse';}
 inputIds.forEach(id=>$(id).addEventListener('input',persistInputs));
 $('removeImage').addEventListener('click',()=>{rememberedImageData=null;$('imageInput').value='';$('imagePreview').removeAttribute('src');$('imageThumb').hidden=true;persistInputs();});
 $('imageInput').addEventListener('change',async()=>{const file=$('imageInput').files[0];if(!file){rememberedImageData=null;$('imageThumb').hidden=true;$('imagePreview').removeAttribute('src');persistInputs();return;}try{if(file.size<=1200000){const reader=new FileReader();reader.onload=()=>{rememberedImageData=String(reader.result);$('imagePreview').src=rememberedImageData;$('imageThumb').hidden=false;persistInputs();};reader.readAsDataURL(file);}else{const bitmap=await createImageBitmap(file);const scale=Math.min(1,1600/Math.max(bitmap.width,bitmap.height));const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();rememberedImageData=canvas.toDataURL('image/webp',0.82);$('imagePreview').src=rememberedImageData;$('imageThumb').hidden=false;persistInputs();}}catch(e){$('report').textContent='Could not load the selected image: '+e.message;}});
@@ -261,6 +262,7 @@ def _run_test(prompt: str, width: int, height: int, frames: int, steps: int, see
             mystic_lora_path=mystic_lora_path or None,
             mystic_lora_strength=mystic_lora_strength,
             sparse_video_budget=sparse_video_budget,
+            sparse_video_budget_fixed=True,
             use_triton_attention=False,
             trim_working_set=True,
             trim_interval_blocks=10,
@@ -290,7 +292,8 @@ def _run_test(prompt: str, width: int, height: int, frames: int, steps: int, see
                 "audio_shift": 3.0,
                 "seed": actual_seed,
             },
-            "attention": f"Kitchen INT8 sparse 64Q x 32KV · {sparse_video_budget * 100:g}%" if sparse_video_budget < 1 else "Kitchen INT8 dense 64Q x 32KV",
+            "attention": f"Kitchen INT8 fixed sparse 64Q x 32KV · {sparse_video_budget * 100:g}%" if sparse_video_budget < 1 else "Kitchen INT8 fixed dense 64Q x 32KV",
+            "attention_schedule": "fixed across every sampling step",
             "turbo_lora": turbo_summary,
             "mystic_v5_lora": mystic_summary,
             "sampler_seconds": result.get("elapsed_seconds"),
