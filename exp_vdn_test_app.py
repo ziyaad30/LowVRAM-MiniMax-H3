@@ -9,6 +9,12 @@ attention function is replaced in this process before the UI starts.
 from __future__ import annotations
 
 import os
+import uuid
+import threading
+from pathlib import Path
+
+from PIL import Image
+from flask import jsonify, request
 
 import test_app
 import engine.h3_sparse_native.attention as attention
@@ -77,13 +83,130 @@ test_app.PAGE = test_app.PAGE.replace(
     "H3 · Fixed Sparse Q4_K Test",
     "H3 · EXPERIMENTAL Frame-Aware Q4_K Test",
 ).replace(
-    "39 frames · 4 Euler steps",
-    f"39 frames · {EXPERIMENT_STEPS} Euler steps",
+    "T2V only · 480",
+    "T2V / I2V · optional first-frame image · 480",
+).replace(
+    '<label for="seed">SEED (-1 = RANDOM)</label>',
+    '<label for="i2vImage">FIRST-FRAME IMAGE · OPTIONAL (I2V)</label><input id="i2vImage" type="file" accept="image/png,image/jpeg,image/webp"><div class="path">Leave empty for text-to-video. Uploaded image is used as frame-zero conditioning.</div>\n  <label for="seed">SEED (-1 = RANDOM)</label>',
 ).replace(
     "Euler · 4 steps",
     f"Euler · {EXPERIMENT_STEPS} steps",
+).replace(
+    "const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:$('prompt').value,seed,budget,cudaRowTile,turboPath,turboStrength,mysticPath,mysticStrength})});",
+    "const body=new FormData();body.append('prompt',$('prompt').value);body.append('seed',String(seed));body.append('budget',String(budget));body.append('cudaRowTile',String(cudaRowTile));body.append('turboPath',turboPath);body.append('turboStrength',String(turboStrength));body.append('mysticPath',mysticPath);body.append('mysticStrength',String(mysticStrength));if($('i2vImage').files[0])body.append('image',$('i2vImage').files[0]);const r=await fetch('/api/run',{method:'POST',body});"
 )
 test_app.PORT = 7875
+
+# Inject the optional uploaded image into the existing pipeline call only for
+# this worker thread. The original T2V worker, pipeline, and production files
+# remain unchanged.
+_worker_context = threading.local()
+_original_generate_capture = test_app._generate_with_profile_capture
+
+def _generate_with_optional_i2v(pipeline, **kwargs):
+    image_path = getattr(_worker_context, "image_path", None)
+    if image_path:
+        kwargs["image_path"] = image_path
+    return _original_generate_capture(pipeline, **kwargs)
+
+test_app._generate_with_profile_capture = _generate_with_optional_i2v
+
+_original_experimental_worker = _run_test_with_experimental_report
+
+def _run_test_with_optional_i2v(*args, image_path=None, **kwargs):
+    _worker_context.image_path = image_path
+    try:
+        _original_experimental_worker(*args, **kwargs)
+        with test_app._lock:
+            report = test_app._state.get("result")
+            if isinstance(report, dict):
+                report.setdefault("test", {})["mode"] = "I2V" if image_path else "T2V"
+                if image_path:
+                    report["test"]["first_frame_conditioning"] = True
+    finally:
+        _worker_context.image_path = None
+        if image_path:
+            try:
+                Path(image_path).unlink(missing_ok=True)
+            except Exception:
+                pass
+
+test_app._run_test = _run_test_with_optional_i2v
+
+def _experimental_api_run():
+    with test_app._lock:
+        if test_app._state["worker_active"] or test_app._state["state"] in {"queued", "running", "cancelling"}:
+            return jsonify({"error": "A generation is already running."}), 409
+    if not test_app.Q4_MODEL_PATH.is_file():
+        return jsonify({"error": f"Q4_K model not found: {test_app.Q4_MODEL_PATH}"}), 400
+
+    data = request.form
+    prompt = str(data.get("prompt", "")).strip()
+    if not prompt:
+        return jsonify({"error": "Enter a prompt."}), 400
+    try:
+        seed_raw = data.get("seed", "42")
+        seed = int(seed_raw)
+        if float(seed_raw) != seed:
+            raise ValueError()
+        budget = float(data.get("budget", "0.15"))
+        cuda_row_tile = int(data.get("cudaRowTile", str(test_app.DEFAULT_CUDA_ROW_TILE)))
+        turbo_strength = float(data.get("turboStrength", "1"))
+        mystic_strength = float(data.get("mysticStrength", "0.9"))
+    except (TypeError, ValueError, OverflowError):
+        return jsonify({"error": "Seed, budget, row tile and LoRA strengths must be valid numbers."}), 400
+    if seed < -1 or budget not in test_app.BUDGETS or cuda_row_tile not in test_app.CUDA_ROW_TILE_OPTIONS:
+        return jsonify({"error": "Invalid seed, attention budget or CUDA row tile."}), 400
+    if not all(map(lambda x: __import__("math").isfinite(x) and x >= 0, (turbo_strength, mystic_strength))):
+        return jsonify({"error": "LoRA strengths must be finite and non-negative."}), 400
+
+    turbo_path = str(data.get("turboPath", "")).strip()
+    mystic_path = str(data.get("mysticPath", "")).strip()
+    if turbo_path and not Path(turbo_path).expanduser().is_file():
+        return jsonify({"error": f"FL2VA Turbo LoRA not found: {turbo_path}"}), 400
+    if mystic_path and not Path(mystic_path).expanduser().is_file():
+        return jsonify({"error": f"Mystic-V5 LoRA not found: {mystic_path}"}), 400
+
+    upload_path = None
+    uploaded = request.files.get("image")
+    if uploaded and uploaded.filename:
+        suffix = Path(uploaded.filename).suffix.lower()
+        if suffix not in {".png", ".jpg", ".jpeg", ".webp"}:
+            return jsonify({"error": "I2V image must be PNG, JPG or WEBP."}), 400
+        payload = uploaded.read()
+        if not payload or len(payload) > 20 * 1024 * 1024:
+            return jsonify({"error": "I2V image must be non-empty and no larger than 20 MB."}), 400
+        try:
+            from io import BytesIO
+            with Image.open(BytesIO(payload)) as probe:
+                probe.verify()
+        except Exception:
+            return jsonify({"error": "Uploaded I2V image is not a valid image file."}), 400
+        upload_dir = Path(test_app.SETTINGS.output_dir) / "experimental_uploads"
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        upload_path = upload_dir / f"exp_i2v_{uuid.uuid4().hex}{suffix}"
+        upload_path.write_bytes(payload)
+
+    with test_app._lock:
+        test_app._state.update(state="queued", worker_active=True, stage="Queued",
+            completed=0, total=EXPERIMENT_STEPS * 50, started=None,
+            elapsed_seconds=0.0, result=None, error=None)
+    try:
+        threading.Thread(
+            target=test_app._run_test,
+            args=(prompt, seed, budget, cuda_row_tile, turbo_path, turbo_strength, mystic_path, mystic_strength),
+            kwargs={"image_path": str(upload_path) if upload_path else None},
+            daemon=True, name="h3-exp-frame-aware-test",
+        ).start()
+    except Exception:
+        if upload_path:
+            upload_path.unlink(missing_ok=True)
+        with test_app._lock:
+            test_app._state.update(worker_active=False, state="error", error="Could not start generation worker.")
+        raise
+    return jsonify({"state": "queued", "mode": "I2V" if upload_path else "T2V"}), 202
+
+test_app.app.view_functions["api_run"] = _experimental_api_run
 
 if __name__ == "__main__":
     print(
