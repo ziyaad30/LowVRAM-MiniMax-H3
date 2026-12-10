@@ -335,20 +335,7 @@ def run_test():
     if mode not in {"T2V", "I2V"}:
         return jsonify({"error": "Mode must be T2V or I2V."}), 400
     image_path = None
-    if mode == "I2V":
-        image_data_url = str(data.get("image_data_url", ""))
-        try:
-            header, encoded = image_data_url.split(",", 1)
-            mime = header.split(";", 1)[0].replace("data:", "")
-            suffix = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}[mime]
-            image_bytes = base64.b64decode(encoded, validate=True)
-            if not image_bytes or len(image_bytes) > 20 * 1024 * 1024:
-                raise ValueError("Image must be between 1 byte and 20 MiB.")
-            with tempfile.NamedTemporaryFile(prefix="h3_i2v_", suffix=suffix, delete=False) as image_file:
-                image_file.write(image_bytes)
-                image_path = image_file.name
-        except (ValueError, KeyError, binascii.Error):
-            return jsonify({"error": "I2V requires a valid PNG, JPEG or WebP image (maximum 20 MiB)."}), 400
+    image_data_url = str(data.get("image_data_url", "")) if mode == "I2V" else ""
     if not prompt:
         if image_path:
             Path(image_path).unlink(missing_ok=True)
@@ -387,6 +374,19 @@ def run_test():
         return jsonify({"error": "Turbo LoRA strength must be finite and nonnegative."}), 400
     if turbo_lora_path and not Path(turbo_lora_path).expanduser().is_file():
         return jsonify({"error": f"FL2VA Turbo LoRA not found: {turbo_lora_path}"}), 400
+    if mode == "I2V":
+        try:
+            header, encoded = image_data_url.split(",", 1)
+            mime = header.split(";", 1)[0].replace("data:", "")
+            suffix = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}[mime]
+            image_bytes = base64.b64decode(encoded, validate=True)
+            if not image_bytes or len(image_bytes) > 20 * 1024 * 1024:
+                raise ValueError("Image must be between 1 byte and 20 MiB.")
+            with tempfile.NamedTemporaryFile(prefix="h3_i2v_", suffix=suffix, delete=False) as image_file:
+                image_file.write(image_bytes)
+                image_path = image_file.name
+        except (ValueError, KeyError, binascii.Error):
+            return jsonify({"error": "I2V requires a valid PNG, JPEG or WebP image (maximum 20 MiB)."}), 400
     with _lock:
         _state.update(
             state="queued",
