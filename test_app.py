@@ -6,6 +6,7 @@ The selected sparse-attention budget is held constant for every sampling step.
 """
 from __future__ import annotations
 
+import logging
 import math
 import secrets
 import threading
@@ -32,6 +33,8 @@ PORT = 7874
 BUDGETS = (0.15, 0.20, 0.25, 0.30, 0.40, 0.50, 1.0)
 
 app = Flask(__name__)
+# Keep Flask's frequent /api/state polling requests out of the test console.
+logging.getLogger("werkzeug").setLevel(logging.ERROR)
 _lock = threading.RLock()
 _active_pipeline: H3Pipeline | None = None
 _state = {
