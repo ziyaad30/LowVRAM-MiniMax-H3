@@ -114,7 +114,6 @@ test_app.PAGE = test_app.PAGE.replace("</script>", [
 "$('i2vImage').addEventListener('change',async()=>{const f=$('i2vImage').files[0];if(!f)return;if(!['image/png','image/jpeg','image/webp'].includes(f.type)||f.size>20*1024*1024){$('stage').textContent='Use PNG/JPG/WEBP up to 20 MB.';$('i2vImage').value='';return;}showBlob(f);try{await saveBlob(f);}catch(e){$('stage').textContent='Could not save image in browser storage: '+e.message;}});",
 "$('removeImage').addEventListener('click',async()=>{window.__h3ChosenImage=null;$('i2vImage').value='';$('imagePreviewWrap').hidden=true;$('imageEmpty').hidden=false;$('imagePreview').removeAttribute('src');try{await deleteBlob();}catch(e){}});",
 "(async()=>{try{const b=await readBlob();if(b)showBlob(b);}catch(e){}})();",
-""
 "</script>"
 ].join("\n"));
 
