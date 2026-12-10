@@ -6,8 +6,11 @@ Uses the existing H3Pipeline; no alternate engine or test/report files.
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import math
 import secrets
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -49,7 +52,7 @@ PAGE = r"""<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>H3 · Q4_K sampler test</title>
+<title>H3 · Q4_K FL2VA Studio</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#0b1017;color:#e8edf5;font:14px Segoe UI,Arial,sans-serif}
@@ -76,8 +79,8 @@ video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:1
 @media(max-width:600px){.grid{grid-template-columns:repeat(2,1fr)}.actions{flex-direction:column}}
 </style></head>
 <body><main>
-<h1>MiniMax H3 · Q4_K sampler test</h1>
-<div class="sub">Existing FL2VA pipeline · streamed Q4_K weights · Kitchen INT8 sparse attention</div>
+<h1>MiniMax H3 · Q4_K FL2VA</h1>
+<div class="sub">T2V + I2V · streamed Q4_K weights · Kitchen INT8 sparse attention</div>
 <section class="panel">
  <div class="grid">
   <div class="metric"><span>MODEL</span><b>Q4_K</b></div>
@@ -88,6 +91,7 @@ video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:1
   <div class="metric"><span>ATTENTION</span><b>30% sparse</b></div>
  </div>
  <div class="controls">
+  <div class="control"><label for="mode">GENERATION MODE</label><select id="mode"><option value="T2V">TEXT TO VIDEO + AUDIO</option><option value="I2V">IMAGE TO VIDEO + AUDIO</option></select></div>
   <div class="control"><label for="width">WIDTH</label><input id="width" type="number" min="32" step="32" value="480"></div>
   <div class="control"><label for="height">HEIGHT</label><input id="height" type="number" min="32" step="32" value="480"></div>
   <div class="control"><label for="frames">FRAME COUNT</label><input id="frames" type="number" min="5" step="17" value="39"></div>
@@ -100,6 +104,7 @@ video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:1
   <div class="control"><label for="turboStrength">TURBO STRENGTH</label><input id="turboStrength" type="number" min="0" step="0.05" value="1"></div>
  </div>
  <p class="sub" style="margin:8px 0 0">Leave the path empty to run without Turbo.</p>
+ <div class="controls" id="imageControls" hidden><div class="control full"><label for="imageInput">FIRST FRAME IMAGE · I2V</label><input id="imageInput" type="file" accept="image/png,image/jpeg,image/webp"></div><div class="control full"><img id="imagePreview" alt="I2V first-frame preview" hidden style="max-width:100%;max-height:220px;object-fit:contain;border-radius:8px"></div></div>
  <p class="sub" style="margin:15px 0 7px">PROMPT</p>
  <textarea id="prompt">A cinematic close-up of a musician playing piano in a warmly lit room, natural performance and synchronized sound.</textarea>
  <div class="actions">
@@ -122,6 +127,11 @@ video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:1
 <script>
 const $=id=>document.getElementById(id);
 let poll=null;
+let rememberedImageData=null;
+const storageKey="lowvram_minimax_h3_q4k_sampler_v1";
+const inputIds=["mode","width","height","frames","steps","seed","turboPath","turboStrength","prompt"];
+function persistInputs(){const values={};for(const id of inputIds)values[id]=$(id).value;values.imageData=rememberedImageData;try{localStorage.setItem(storageKey,JSON.stringify(values));}catch(e){$("stage").textContent="Settings saved; selected image is too large for browser storage.";}}
+function restoreInputs(){try{const v=JSON.parse(localStorage.getItem(storageKey)||"{}");for(const id of inputIds)if(v[id]!==undefined)$(id).value=v[id];rememberedImageData=v.imageData||null;if(rememberedImageData){$("imagePreview").src=rememberedImageData;$("imagePreview").hidden=false;}}catch(e){localStorage.removeItem(storageKey);}}
 const clock=s=>{s=Math.max(0,Math.floor(Number(s)||0));return [Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(v=>String(v).padStart(2,'0')).join(':')};
 function render(s){
  const active=!!s.worker_active||['queued','running','cancelling'].includes(s.state);
@@ -147,9 +157,15 @@ async function refresh(){
 function updateDuration(){const f=Math.max(0,Number($('frames').value)||0);$('duration').textContent=f+' frames · '+(f/24).toFixed(2)+' seconds at 24 FPS';}
 function updateResolution(){$('resolution').textContent=($('width').value||'—')+' × '+($('height').value||'—');}
 function updateSeed(){$('seedDisplay').textContent=$('seed').value==='-1'?'Random':($('seed').value||'—');}
-$('frames').addEventListener('input',updateDuration);$('width').addEventListener('input',updateResolution);$('height').addEventListener('input',updateResolution);$('seed').addEventListener('input',updateSeed);updateDuration();updateResolution();updateSeed();
+$('mode').addEventListener('change',()=>{$('imageControls').hidden=$('mode').value!=='I2V';persistInputs();});
+inputIds.forEach(id=>$(id).addEventListener('input',persistInputs));
+$('imageInput').addEventListener('change',()=>{const file=$('imageInput').files[0];if(!file){rememberedImageData=null;$('imagePreview').hidden=true;persistInputs();return;}const reader=new FileReader();reader.onload=()=>{rememberedImageData=String(reader.result);$('imagePreview').src=rememberedImageData;$('imagePreview').hidden=false;persistInputs();};reader.readAsDataURL(file);});
+restoreInputs();$('imageControls').hidden=$('mode').value!=='I2V';$('frames').addEventListener('input',updateDuration);$('width').addEventListener('input',updateResolution);$('height').addEventListener('input',updateResolution);$('seed').addEventListener('input',updateSeed);updateDuration();updateResolution();updateSeed();
 $('run').onclick=async()=>{
+ const mode=$('mode').value,imageData=rememberedImageData;
  const width=Number($('width').value),height=Number($('height').value),frames=Number($('frames').value),steps=Number($('steps').value),seed=Number($('seed').value),turboStrength=Number($('turboStrength').value),turboPath=$('turboPath').value.trim();
+ if(mode==='I2V'&&!imageData){$('report').textContent='Choose a first-frame image for I2V.';return;}
+ persistInputs();
  if(!Number.isInteger(width)||width<32||width%32!==0||!Number.isInteger(height)||height<32||height%32!==0){$('report').textContent='Width and height must be whole numbers and multiples of 32 (minimum 32).';return;}
  if(!Number.isInteger(seed)||seed< -1){$('report').textContent='Seed must be -1 (random) or a whole number greater than or equal to 0.';return;}
  if(!Number.isInteger(frames)||frames<5||(frames-5)%17!==0){$('report').textContent='Frames must be 5 + 17*n (5, 22, 39, 56, …).';return;}
@@ -157,7 +173,7 @@ $('run').onclick=async()=>{
  if(!Number.isFinite(turboStrength)||turboStrength<0){$('report').textContent='Turbo strength must be a non-negative number.';return;}
  $('report').textContent='Starting Q4_K test…';$('video').hidden=true;$('video').removeAttribute('src');$('video').load();
  try{
-  const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:$('prompt').value,width,height,frames,steps,seed,turbo_lora_path:turboPath,turbo_lora_strength:turboStrength})});
+  const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode,image_data_url:mode==='I2V'?imageData:null,prompt:$('prompt').value,width,height,frames,steps,seed,turbo_lora_path:turboPath,turbo_lora_strength:turboStrength})});
   const d=await r.json();if(!r.ok)throw Error(d.error||'Could not start test');
   await refresh();if(!poll)poll=setInterval(refresh,1000);
  }catch(e){$('report').textContent='FAILED\n'+e.message;}
@@ -168,7 +184,7 @@ $('copyResult').onclick=async()=>{const value=$('report').textContent;try{await 
 </script></body></html>"""
 
 
-def _run_test(prompt: str, width: int, height: int, frames: int, steps: int, seed: int, turbo_lora_path: str, turbo_lora_strength: float) -> None:
+def _run_test(prompt: str, width: int, height: int, frames: int, steps: int, seed: int, turbo_lora_path: str, turbo_lora_strength: float, mode: str, image_path: str | None) -> None:
     global _active_pipeline
     started = time.perf_counter()
     pipeline = None
@@ -220,6 +236,7 @@ def _run_test(prompt: str, width: int, height: int, frames: int, steps: int, see
         on_stage("Loading Q4_K FL2VA checkpoint and encoding prompt")
         result = pipeline.generate(
             prompt=prompt,
+            image_path=image_path,
             width=width,
             height=height,
             frames=frames,
@@ -245,7 +262,8 @@ def _run_test(prompt: str, width: int, height: int, frames: int, steps: int, see
             "model": str(Q4_MODEL_PATH),
             "format": "Q4_K",
             "test": {
-                "mode": "FL2VA",
+                "mode": mode,
+                "pipeline": "FL2VA",
                 "width": width,
                 "height": height,
                 "frames": frames,
@@ -284,6 +302,11 @@ def _run_test(prompt: str, width: int, height: int, frames: int, steps: int, see
                 elapsed_seconds=time.perf_counter() - started,
             )
     finally:
+        if image_path:
+            try:
+                Path(image_path).unlink(missing_ok=True)
+            except OSError:
+                pass
         if pipeline is not None:
             try:
                 pipeline.close()
@@ -308,7 +331,27 @@ def run_test():
         return jsonify({"error": f"Q4_K model not found: {Q4_MODEL_PATH}"}), 400
     data = request.get_json(silent=True) or {}
     prompt = str(data.get("prompt", "")).strip()
+    mode = str(data.get("mode", "T2V")).upper()
+    if mode not in {"T2V", "I2V"}:
+        return jsonify({"error": "Mode must be T2V or I2V."}), 400
+    image_path = None
+    if mode == "I2V":
+        image_data_url = str(data.get("image_data_url", ""))
+        try:
+            header, encoded = image_data_url.split(",", 1)
+            mime = header.split(";", 1)[0].replace("data:", "")
+            suffix = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}[mime]
+            image_bytes = base64.b64decode(encoded, validate=True)
+            if not image_bytes or len(image_bytes) > 20 * 1024 * 1024:
+                raise ValueError("Image must be between 1 byte and 20 MiB.")
+            with tempfile.NamedTemporaryFile(prefix="h3_i2v_", suffix=suffix, delete=False) as image_file:
+                image_file.write(image_bytes)
+                image_path = image_file.name
+        except (ValueError, KeyError, binascii.Error):
+            return jsonify({"error": "I2V requires a valid PNG, JPEG or WebP image (maximum 20 MiB)."}), 400
     if not prompt:
+        if image_path:
+            Path(image_path).unlink(missing_ok=True)
         return jsonify({"error": "Enter a prompt."}), 400
     raw_width = data.get("width", 480)
     raw_height = data.get("height", 480)
@@ -359,11 +402,13 @@ def run_test():
     try:
         threading.Thread(
         target=_run_test,
-        args=(prompt, width, height, frames, steps, seed, turbo_lora_path, turbo_lora_strength),
+        args=(prompt, width, height, frames, steps, seed, turbo_lora_path, turbo_lora_strength, mode, image_path),
         daemon=True,
         name="h3-q4k-sampler-test",
         ).start()
     except Exception:
+        if image_path:
+            Path(image_path).unlink(missing_ok=True)
         with _lock:
             _state["worker_active"] = False
             _state["state"] = "error"
