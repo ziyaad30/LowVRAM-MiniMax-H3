@@ -103,6 +103,10 @@ video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:1
  </div>
  <p class="sub" id="duration" style="margin:8px 0 0">39 frames · 1.63 seconds at 24 FPS</p>
  <div class="controls">
+  <div class="control"><label for="videoShift">VIDEO SHIFT</label><input id="videoShift" type="number" min="0" step="0.1" value="12"></div>
+  <div class="control"><label for="audioShift">AUDIO SHIFT</label><input id="audioShift" type="number" min="0" step="0.1" value="3"></div>
+ </div>
+ <div class="controls">
   <div class="control full"><label for="turboPath">FL2VA TURBO LoRA PATH · OPTIONAL</label><input id="turboPath" type="text" placeholder="Full path to the FL2VA Turbo .safetensors file"></div>
   <div class="control"><label for="turboStrength">TURBO STRENGTH</label><input id="turboStrength" type="number" min="0" step="0.05" value="1"></div>
  </div>
@@ -135,7 +139,7 @@ let poll=null;
 let rememberedImageData=null;
 const storageKey="lowvram_minimax_h3_q4k_sampler_v1";
 const fixedSparseDefaultKey="lowvram_minimax_h3_fixed_sparse_default_v1";
-const inputIds=["width","height","frames","steps","seed","sparseBudget","turboPath","turboStrength","mysticPath","mysticStrength","prompt"];
+const inputIds=["width","height","frames","steps","seed","sparseBudget","videoShift","audioShift","turboPath","turboStrength","mysticPath","mysticStrength","prompt"];
 function persistInputs(){const values={};for(const id of inputIds)values[id]=$(id).value;values.imageData=rememberedImageData;try{localStorage.setItem(storageKey,JSON.stringify(values));}catch(e){$("stage").textContent="Settings saved; selected image is too large for browser storage.";}}
 function restoreInputs(){try{const v=JSON.parse(localStorage.getItem(storageKey)||"{}");for(const id of inputIds)if(v[id]!==undefined)$(id).value=v[id];if(localStorage.getItem(fixedSparseDefaultKey)!=="1"){$("sparseBudget").value="0.30";localStorage.setItem(fixedSparseDefaultKey,"1");}rememberedImageData=v.imageData||null;if(rememberedImageData){$("imagePreview").src=rememberedImageData;$("imageThumb").hidden=false;}}catch(e){localStorage.removeItem(storageKey);}}
 const clock=s=>{s=Math.max(0,Math.floor(Number(s)||0));return [Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(v=>String(v).padStart(2,'0')).join(':')};
@@ -172,7 +176,7 @@ restoreInputs();$('frames').addEventListener('input',updateDuration);$('width').
 $('sparseBudget').addEventListener('change',updateAttention);
 $('run').onclick=async()=>{
  const imageData=rememberedImageData,mode=imageData?'I2V':'T2V';
- const width=Number($('width').value),height=Number($('height').value),frames=Number($('frames').value),steps=Number($('steps').value),seed=Number($('seed').value),sparseBudget=Number($('sparseBudget').value),turboStrength=Number($('turboStrength').value),turboPath=$('turboPath').value.trim(),mysticStrength=Number($('mysticStrength').value),mysticPath=$('mysticPath').value.trim();
+ const width=Number($('width').value),height=Number($('height').value),frames=Number($('frames').value),steps=Number($('steps').value),seed=Number($('seed').value),sparseBudget=Number($('sparseBudget').value),videoShift=Number($('videoShift').value),audioShift=Number($('audioShift').value),turboStrength=Number($('turboStrength').value),turboPath=$('turboPath').value.trim(),mysticStrength=Number($('mysticStrength').value),mysticPath=$('mysticPath').value.trim();
  if(mode==='I2V'&&!imageData){$('report').textContent='Choose a first-frame image for I2V.';return;}
  persistInputs();
  if(!Number.isInteger(width)||width<32||width%32!==0||!Number.isInteger(height)||height<32||height%32!==0){$('report').textContent='Width and height must be whole numbers and multiples of 32 (minimum 32).';return;}
@@ -180,11 +184,12 @@ $('run').onclick=async()=>{
  if(!Number.isInteger(frames)||frames<5||(frames-5)%17!==0){$('report').textContent='Frames must be 5 + 17*n (5, 22, 39, 56, …).';return;}
  if(!Number.isInteger(steps)||steps<1){$('report').textContent='Enter a whole step count greater than 0.';return;}
  if(![0.15,0.20,0.25,0.30,0.40,0.50,1.00].includes(sparseBudget)){$('report').textContent='Select a supported sparse attention budget.';return;}
+ if(!Number.isFinite(videoShift)||videoShift<0||!Number.isFinite(audioShift)||audioShift<0){$('report').textContent='Video and audio shifts must be finite, non-negative numbers.';return;}
  if(!Number.isFinite(turboStrength)||turboStrength<0){$('report').textContent='Turbo strength must be a non-negative number.';return;}
  if(!Number.isFinite(mysticStrength)||mysticStrength<0){$('report').textContent='Mystic-V5 strength must be a non-negative number.';return;}
  $('report').textContent='';$('videoPanel').hidden=true;$('video').removeAttribute('src');$('video').load();
  try{
-  const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode,image_data_url:mode==='I2V'?imageData:null,prompt:$('prompt').value,width,height,frames,steps,seed,turbo_lora_path:turboPath,turbo_lora_strength:turboStrength,mystic_lora_path:mysticPath,mystic_lora_strength:mysticStrength,sparse_video_budget:sparseBudget})});
+  const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode,image_data_url:mode==='I2V'?imageData:null,prompt:$('prompt').value,width,height,frames,steps,seed,video_shift:videoShift,audio_shift:audioShift,turbo_lora_path:turboPath,turbo_lora_strength:turboStrength,mystic_lora_path:mysticPath,mystic_lora_strength:mysticStrength,sparse_video_budget:sparseBudget})});
   const d=await r.json();if(!r.ok)throw Error(d.error||'Could not start test');
   await refresh();if(!poll)poll=setInterval(refresh,1000);
  }catch(e){$('report').textContent='FAILED\n'+e.message;}
@@ -195,7 +200,7 @@ refresh();
 </script></body></html>"""
 
 
-def _run_test(prompt: str, width: int, height: int, frames: int, steps: int, seed: int, turbo_lora_path: str, turbo_lora_strength: float, mystic_lora_path: str, mystic_lora_strength: float, sparse_video_budget: float, mode: str, image_path: str | None) -> None:
+def _run_test(prompt: str, width: int, height: int, frames: int, steps: int, seed: int, video_shift: float, audio_shift: float, turbo_lora_path: str, turbo_lora_strength: float, mystic_lora_path: str, mystic_lora_strength: float, sparse_video_budget: float, mode: str, image_path: str | None) -> None:
     global _active_pipeline
     started = time.perf_counter()
     pipeline = None
@@ -254,8 +259,8 @@ def _run_test(prompt: str, width: int, height: int, frames: int, steps: int, see
             fps=TEST_FPS,
             steps=steps,
             seed=actual_seed,
-            video_shift=6.0 if turbo_lora_path else 12.0,
-            audio_shift=3.0,
+            video_shift=video_shift,
+            audio_shift=audio_shift,
             sampler=TEST_SAMPLER,
             lora_path=turbo_lora_path or None,
             lora_strength=turbo_lora_strength,
@@ -288,8 +293,8 @@ def _run_test(prompt: str, width: int, height: int, frames: int, steps: int, see
                 "fps": TEST_FPS,
                 "steps": steps,
                 "sampler": TEST_SAMPLER,
-                "video_shift": 6.0 if turbo_lora_path else 12.0,
-                "audio_shift": 3.0,
+                "video_shift": video_shift,
+                "audio_shift": audio_shift,
                 "seed": actual_seed,
             },
             "attention": f"Kitchen INT8 fixed sparse 64Q x 32KV · {sparse_video_budget * 100:g}%" if sparse_video_budget < 1 else "Kitchen INT8 fixed dense 64Q x 32KV",
@@ -389,6 +394,13 @@ def run_test():
         return jsonify({"error": "Frames must be 5 + 17*n (5, 22, 39, 56, ...)."}), 400
     if steps < 1:
         return jsonify({"error": "Steps must be greater than 0."}), 400
+    try:
+        video_shift = float(data.get("video_shift", 12.0))
+        audio_shift = float(data.get("audio_shift", 3.0))
+    except (TypeError, ValueError, OverflowError):
+        return jsonify({"error": "Video and audio shifts must be numeric."}), 400
+    if not math.isfinite(video_shift) or video_shift < 0 or not math.isfinite(audio_shift) or audio_shift < 0:
+        return jsonify({"error": "Video and audio shifts must be finite and non-negative."}), 400
     turbo_lora_path = str(data.get("turbo_lora_path", "")).strip()
     try:
         turbo_lora_strength = float(data.get("turbo_lora_strength", 1.0))
@@ -435,7 +447,7 @@ def run_test():
     try:
         threading.Thread(
         target=_run_test,
-        args=(prompt, width, height, frames, steps, seed, turbo_lora_path, turbo_lora_strength, mystic_lora_path, mystic_lora_strength, sparse_video_budget, mode, image_path),
+        args=(prompt, width, height, frames, steps, seed, video_shift, audio_shift, turbo_lora_path, turbo_lora_strength, mystic_lora_path, mystic_lora_strength, sparse_video_budget, mode, image_path),
         daemon=True,
         name="h3-q4k-sampler-test",
         ).start()
