@@ -140,7 +140,7 @@ footer{text-align:center;color:#5e6879;font-size:9px;padding:23px 0 0;letter-spa
 .thumb-index{position:absolute;left:9px;top:9px;min-width:23px;height:23px;padding:0 6px;display:grid;place-items:center;border:1px solid #ffffff26;border-radius:7px;background:#080d14dd;color:#f4d5e8;font-size:10px;font-weight:850}
 .thumb-remove{position:absolute;right:8px;top:8px;width:25px;height:25px;padding:0;display:grid;place-items:center;background:#101722dd;color:#fff;border:1px solid #69778b;border-radius:7px;font-size:16px;line-height:1;box-shadow:none;opacity:.82}
 .thumb-meta{padding:8px 10px 9px;min-width:0}.thumb-name{display:block;color:#dce4ef;font-size:10px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.thumb-dimensions{display:block;color:#8492a7;font-size:9px;margin-top:3px;font-variant-numeric:tabular-nums}
-@media(max-width:560px){#previews{grid-template-columns:repeat(2,minmax(0,1fr))}.thumb-media{height:150px}}
+@media(max-width:560px){ #previews{grid-template-columns:repeat(2,minmax(0,1fr))}.thumb-media{height:150px}}
 </style></head><body> 
 <div class="shell">
 <header>
