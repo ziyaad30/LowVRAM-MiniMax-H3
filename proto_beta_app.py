@@ -129,6 +129,21 @@ test_app.PAGE = test_app.PAGE.replace("</script>", "\n".join([
 "</script>"
 ]));
 
+
+# Prototype styling: retain the dark layout and use a vivid pink live progress bar.
+test_app.PAGE = test_app.PAGE.replace(
+    "background:linear-gradient(90deg,#548de7,#8bb6ff)",
+    "background:linear-gradient(90deg,#ff4fa3,#ff8ac4);box-shadow:0 0 14px rgba(255,79,163,.38)",
+)
+test_app.PAGE = test_app.PAGE.replace(
+    '<span>Elapsed <b id="elapsed">00:00:00</b></span>',
+    '<span>Elapsed <b id="elapsed">00:00:00</b> &nbsp;·&nbsp; ETA <b id="eta">—</b></span>',
+)
+test_app.PAGE = test_app.PAGE.replace(
+    "$('state').textContent=(s.state||'idle').toUpperCase();$('elapsed').textContent=clock(s.elapsed_seconds);",
+    "$('state').textContent=(s.state||'idle').toUpperCase();$('elapsed').textContent=clock(s.elapsed_seconds);\\n const doneNow=Number(s.completed)||0,totalNow=Number(s.total)||0,elapsedNow=Number(s.elapsed_seconds)||0;\\n const remaining=(doneNow>0&&totalNow>doneNow)?elapsedNow*(totalNow-doneNow)/doneNow:null;\\n $('eta').textContent=s.state==='completed'?'Complete':(s.state==='error'||s.state==='cancelled'?'—':(remaining!==null&&Number.isFinite(remaining)?clock(remaining):'Calculating…'));",
+)
+
 test_app.PORT = 7876
 test_app.app.config["MAX_CONTENT_LENGTH"] = 21 * 1024 * 1024
 
