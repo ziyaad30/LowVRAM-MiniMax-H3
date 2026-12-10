@@ -1034,6 +1034,27 @@ class H3InferenceEngine:
                 f"fc2_proj={projection_times['fc2_proj']:.2f}s",
                 flush=True,
             )
+            tile_stage_names = ("qkv_proj", "out_proj", "fc1_proj", "fc2_proj")
+            tile_stage_totals = {
+                f"{name}_{stage}": sum(
+                    block.profile_totals.get(f"{name}_{stage}", 0.0)
+                    for block in self.transformer_blocks
+                )
+                for name in tile_stage_names
+                for stage in ("read", "decode", "matmul")
+            }
+            print(
+                "[H3 PROFILE TILE] " + " | ".join(
+                    f"{name}={tile_stage_totals[name]:.2f}s"
+                    for name in (
+                        "qkv_proj_read", "qkv_proj_decode", "qkv_proj_matmul",
+                        "out_proj_read", "out_proj_decode", "out_proj_matmul",
+                        "fc1_proj_read", "fc1_proj_decode", "fc1_proj_matmul",
+                        "fc2_proj_read", "fc2_proj_decode", "fc2_proj_matmul",
+                    )
+                ),
+                flush=True,
+            )
         if self.print_block_progress:
             print(f"50-block transformer elapsed: {transformer_elapsed:.2f}s")
 
