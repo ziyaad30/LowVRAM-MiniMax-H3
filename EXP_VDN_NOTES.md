@@ -57,3 +57,17 @@ The experiment only replaces the in-memory Python function after importing the
 existing app. It does not write into or alter existing source files. Stop the
 experimental app and switch back to `prototype/kitchen-sparse-studio` to
 return to the exact previous working branch.
+
+
+## Developer workflow preference
+
+The user runs Python scripts from the **PyCharm Run button**. Do not make
+PowerShell environment-variable commands the normal run instructions. Keep
+experimental settings configurable through constants near the top of the
+experimental launcher, or expose them in its UI when appropriate. If a
+temporary shell command is ever mentioned, clearly label it as optional;
+the primary instructions must be PyCharm Run-button steps.
+
+When adding or changing a test app, make sure its default configuration can
+be launched directly from PyCharm without requiring a terminal command or
+environment-variable setup.
