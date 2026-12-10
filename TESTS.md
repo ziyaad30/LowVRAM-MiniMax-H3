@@ -53,12 +53,32 @@ Compared with the prior recorded baseline, this run averaged about 0.14 s more a
 
 ## Experiments not yet run
 
-### Isolated projection timing instrumentation — CODE PUSHED, NOT YET RUN
+### Isolated projection timing instrumentation — USER TEST COMPLETED (2026-12-10)
 
 - Added per-step aggregate timing for QKV projection, attention output projection, MLP FC1, and MLP FC2 across all 50 blocks.
 - Timers wrap each streamed linear call and synchronize CUDA before/after only when profiling is enabled. The timing measures the complete `TiledGGUFLinear` call, including tile decode and matmul; it does not yet split decode from matmul.
 - These projection subtotals are included within the existing attention/MLP totals; do not add them to the broad totals.
-- Runtime correctness, overhead, and timings are **not yet tested**. Compare with the same setup and inspect the new `[H3 PROFILE DETAIL]` line.
+- User ran the instrumented build and supplied four per-step aggregate projection lines (50 transformer blocks per step).
+
+| Step | QKV projection | Attention output projection | MLP FC1 | MLP FC2 |
+|---|---:|---:|---:|---:|
+| 1 | 20.78 s | 9.35 s | 27.71 s | 11.99 s |
+| 2 | 20.88 s | 9.42 s | 28.45 s | 11.83 s |
+| 3 | 21.17 s | 9.42 s | 28.45 s | 11.87 s |
+| 4 | 21.35 s | 9.34 s | 28.89 s | 11.67 s |
+| **Average** | **21.05 s** | **9.38 s** | **28.38 s** | **11.84 s** |
+
+- These are aggregate wall-clock timings across all 50 blocks in each step, and each projection timer wraps the full `TiledGGUFLinear` call (tile read/decode plus matrix multiplication).
+- The projection subtotals are included within the existing attention/MLP totals; do not add them to the broad totals.
+- In this run, FC1 is the largest measured projection, followed by QKV. This points to projection execution as a major cost, but does not yet distinguish weight decoding from matmul.
+- No row-tile size change or projection kernel optimization has been tested. The supplied timing data is observational, not evidence that larger tiles will help.
+
+### Profile detail UI capture — CODE PUSHED, AWAITING USER VERIFICATION
+
+- Commit `3cfce92` added a dedicated `profile_detail_summary` state and a separate `PROJECTION PROFILE DETAIL` panel in `test_app.py`.
+- Commit `d140a90` updated Copy Profile to include both broad profile lines and projection detail lines.
+- The capture now explicitly checks `[H3 PROFILE DETAIL]` before the broader `[H3 PROFILE]` prefix. The earlier generic prefix check should also have matched the detail marker; why the user's earlier UI did not show it is not established. The explicit separate panel removes ambiguity.
+- GitHub content was fetched back and checked for the detail state, panel, and capture branch. Browser/runtime verification on the user's PC is still pending.
 
 
 ### Projection row-tile sweep — proposed, NOT TESTED
