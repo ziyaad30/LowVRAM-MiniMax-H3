@@ -1010,6 +1010,19 @@ class H3InferenceEngine:
                 report_cuda_memory(f"CUDA MEMORY: {memory_label}")
 
         transformer_elapsed = time.perf_counter() - start_time
+        if self.profile_transformer:
+            attention = sum(block.profile_totals["attention"] for block in self.transformer_blocks)
+            mlp = sum(block.profile_totals["mlp"] for block in self.transformer_blocks)
+            print(
+                f"[H3 PROFILE] Step {step_index}/{total_steps} | "
+                f"block_stage={self.profile_totals['block_stage']:.2f}s | "
+                f"lora_load={self.profile_totals['lora_load']:.2f}s | "
+                f"attention={attention:.2f}s | mlp={mlp:.2f}s | "
+                f"block_forward_unattributed={max(0.0, self.profile_totals['block_forward']-attention-mlp):.2f}s | "
+                f"block_offload={self.profile_totals['block_offload']:.2f}s | "
+                f"50_blocks={transformer_elapsed:.2f}s",
+                flush=True,
+            )
         if self.print_block_progress:
             print(f"50-block transformer elapsed: {transformer_elapsed:.2f}s")
 
