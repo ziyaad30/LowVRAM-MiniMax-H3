@@ -1,0 +1,333 @@
+"""Dedicated one-step Q4_K FL2VA sampler test.
+
+Run: python debug_q4k_sampler_app.py
+Test: Q4_K, Euler, 480x480, 22 frames, 1 step, seed 42.
+Uses the existing H3Pipeline; no alternate engine or test/report files.
+"""
+from __future__ import annotations
+
+import threading
+import time
+from pathlib import Path
+
+from flask import Flask, jsonify, render_template_string, request, send_file
+
+from management.settings import SETTINGS
+from engine.pipeline import H3Pipeline
+from engine.h3_sparse_native.attention import smoke_test
+
+
+Q4_MODEL_PATH = SETTINGS.model_path.with_name(
+    SETTINGS.model_path.name.replace("Q3_K", "Q4_K")
+)
+TEST_WIDTH = 480
+TEST_HEIGHT = 480
+TEST_FRAMES = 22
+TEST_FPS = 24
+TEST_STEPS = 1
+TEST_SEED = 42
+TEST_SAMPLER = "euler"
+
+app = Flask(__name__)
+_lock = threading.RLock()
+_active_pipeline: H3Pipeline | None = None
+_state = {
+    "state": "idle",
+    "stage": "Ready",
+    "completed": 0,
+    "total": 50,
+    "started": None,
+    "elapsed_seconds": 0.0,
+    "result": None,
+    "error": None,
+}
+
+
+PAGE = r"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>H3 · Q4_K sampler test</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0b1017;color:#e8edf5;font:14px Segoe UI,Arial,sans-serif}
+main{max-width:900px;margin:38px auto;padding:0 18px}
+h1{font-size:23px;margin:0 0 5px}
+.sub{color:#91a0b4;font-size:12px}
+.panel{background:#151e2a;border:1px solid #304054;border-radius:13px;padding:19px;margin-top:17px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.metric{background:#0e151e;border:1px solid #29394c;border-radius:9px;padding:12px}
+.metric span{display:block;color:#8c9db2;font-size:9px;letter-spacing:1px;font-weight:800}
+.metric b{display:block;margin-top:5px;font-size:16px;font-variant-numeric:tabular-nums}
+button{border:0;border-radius:8px;padding:12px 18px;background:#8bb6ff;color:#101a28;font-weight:850;cursor:pointer}
+button:disabled{opacity:.4;cursor:not-allowed}
+button.cancel{background:#42232d;color:#ffb3c0;border:1px solid #77404e}
+.actions{display:flex;gap:10px;margin-top:17px}
+.track{height:18px;background:#080d13;border:1px solid #344255;border-radius:99px;overflow:hidden;margin-top:12px}
+.fill{height:100%;width:0;background:linear-gradient(90deg,#548de7,#8bb6ff);transition:width .2s}
+.meta{display:flex;justify-content:space-between;gap:12px;color:#9cabc0;font-size:11px;margin-top:8px}
+#stage{font-weight:750;color:#dce8f8;margin-top:14px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1119;border:1px solid #29394c;border-radius:9px;padding:13px;color:#c8d7e9;font:11px/1.55 Consolas,monospace;max-height:420px;overflow:auto}
+textarea{width:100%;min-height:82px;resize:vertical;background:#0b1119;border:1px solid #344255;border-radius:8px;color:#e8edf5;padding:10px;font:13px/1.5 Segoe UI,Arial}
+video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:12px}
+@media(max-width:600px){.grid{grid-template-columns:repeat(2,1fr)}.actions{flex-direction:column}}
+</style></head>
+<body><main>
+<h1>MiniMax H3 · Q4_K sampler test</h1>
+<div class="sub">Existing FL2VA pipeline · streamed Q4_K weights · Kitchen INT8 sparse attention</div>
+<section class="panel">
+ <div class="grid">
+  <div class="metric"><span>MODEL</span><b>Q4_K</b></div>
+  <div class="metric"><span>RESOLUTION</span><b>480 × 480</b></div>
+  <div class="metric"><span>FRAMES</span><b>22</b></div>
+  <div class="metric"><span>STEPS</span><b>1 · Euler</b></div>
+  <div class="metric"><span>SEED</span><b>42</b></div>
+  <div class="metric"><span>ATTENTION</span><b>30% sparse</b></div>
+ </div>
+ <p class="sub" style="margin:15px 0 7px">PROMPT</p>
+ <textarea id="prompt">A cinematic close-up of a musician playing piano in a warmly lit room, natural performance and synchronized sound.</textarea>
+ <div class="actions">
+  <button id="run">RUN Q4_K 1-STEP TEST</button>
+  <button class="cancel" id="cancel" disabled>CANCEL</button>
+ </div>
+</section>
+<section class="panel">
+ <div class="meta"><b id="state">IDLE</b><span>Elapsed <b id="elapsed">00:00:00</b></span></div>
+ <div class="track"><div class="fill" id="fill"></div></div>
+ <div class="meta"><span id="blocks">0 / 50 transformer blocks</span><span id="percent">0%</span></div>
+ <div id="stage">Ready to run.</div>
+</section>
+<section class="panel">
+ <b>TEST RESULT</b>
+ <pre id="report">No test run yet.</pre>
+ <video id="video" controls playsinline hidden></video>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let poll=null;
+const clock=s=>{s=Math.max(0,Math.floor(Number(s)||0));return [Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(v=>String(v).padStart(2,'0')).join(':')};
+function render(s){
+ const active=['queued','running','cancelling'].includes(s.state);
+ $('state').textContent=(s.state||'idle').toUpperCase();
+ $('elapsed').textContent=clock(s.elapsed_seconds);
+ $('stage').textContent=s.stage||'';
+ const done=Number(s.completed)||0,total=Number(s.total)||50;
+ const pct=s.state==='completed'?100:Math.min(100,done/Math.max(1,total)*100);
+ $('fill').style.width=pct+'%';$('percent').textContent=Math.round(pct)+'%';
+ $('blocks').textContent=done+' / '+total+' transformer blocks';
+ $('run').disabled=active;$('cancel').disabled=!active;
+ if(s.error){$('report').textContent='FAILED\n'+s.error;}
+ if(s.result){
+  $('report').textContent=JSON.stringify(s.result,null,2);
+  $('video').src='/api/video';$('video').hidden=false;
+ }
+}
+async function refresh(){
+ try{const r=await fetch('/api/state',{cache:'no-store'});const s=await r.json();render(s);
+  if(!['queued','running','cancelling'].includes(s.state)&&poll){clearInterval(poll);poll=null;}
+ }catch(e){$('stage').textContent='Status connection lost: '+e.message;}
+}
+$('run').onclick=async()=>{
+ $('report').textContent='Starting Q4_K test…';$('video').hidden=true;
+ try{
+  const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:$('prompt').value})});
+  const d=await r.json();if(!r.ok)throw Error(d.error||'Could not start test');
+  await refresh();if(!poll)poll=setInterval(refresh,1000);
+ }catch(e){$('report').textContent='FAILED\n'+e.message;}
+};
+$('cancel').onclick=async()=>{try{await fetch('/api/cancel',{method:'POST'});await refresh();}catch(e){}};
+refresh();setInterval(()=>{if(!poll)refresh();},3000);
+</script></body></html>"""
+
+
+def _run_test(prompt: str) -> None:
+    global _active_pipeline
+    started = time.perf_counter()
+    pipeline = None
+
+    def on_progress(done: int, total: int) -> None:
+        with _lock:
+            _state.update(
+                completed=int(done),
+                total=int(total),
+                elapsed_seconds=time.perf_counter() - started,
+            )
+
+    def on_stage(value: str) -> None:
+        with _lock:
+            _state.update(
+                stage=str(value),
+                elapsed_seconds=time.perf_counter() - started,
+            )
+
+    try:
+        pipeline = H3Pipeline(
+            model_path=Q4_MODEL_PATH,
+            qwen_path=SETTINGS.qwen_model_path,
+            clip_projection_path=SETTINGS.clip_projection_path,
+            video_vae_path=SETTINGS.video_vae_path,
+            audio_vae_path=SETTINGS.audio_vae_path,
+            output_dir=SETTINGS.output_dir,
+            qwen_gpu_layers=SETTINGS.qwen_gpu_layers,
+        )
+        with _lock:
+            _active_pipeline = pipeline
+            _state.update(
+                state="running",
+                stage="Checking Kitchen INT8 sparse backend",
+                completed=0,
+                total=50,
+                started=started,
+                elapsed_seconds=0.0,
+                result=None,
+                error=None,
+            )
+
+        pipeline.reset_cancel()
+        preflight = smoke_test()
+        if isinstance(preflight, dict) and preflight.get("passed") is False:
+            raise RuntimeError("Kitchen INT8 sparse preflight failed.")
+
+        on_stage("Loading Q4_K FL2VA checkpoint and encoding prompt")
+        result = pipeline.generate(
+            prompt=prompt,
+            width=TEST_WIDTH,
+            height=TEST_HEIGHT,
+            frames=TEST_FRAMES,
+            fps=TEST_FPS,
+            steps=TEST_STEPS,
+            seed=TEST_SEED,
+            sampler=TEST_SAMPLER,
+            sparse_video_budget=0.30,
+            use_triton_attention=False,
+            trim_working_set=True,
+            trim_interval_blocks=10,
+            keep_hidden_on_cuda=False,
+            progress_callback=on_progress,
+            stage_callback=on_stage,
+        )
+        wall_seconds = time.perf_counter() - started
+        report = {
+            "status": "PASS",
+            "model": str(Q4_MODEL_PATH),
+            "format": "Q4_K",
+            "test": {
+                "mode": "FL2VA",
+                "width": TEST_WIDTH,
+                "height": TEST_HEIGHT,
+                "frames": TEST_FRAMES,
+                "fps": TEST_FPS,
+                "steps": TEST_STEPS,
+                "sampler": TEST_SAMPLER,
+                "seed": TEST_SEED,
+            },
+            "attention": "Kitchen INT8 sparse 64Q x 32KV · 30%",
+            "sampler_seconds": result.get("elapsed_seconds"),
+            "wall_seconds": round(wall_seconds, 2),
+            "stream_memory": result.get("stream_memory"),
+            "memory": result.get("memory"),
+            "video": result.get("video_path"),
+            "audio": result.get("audio_path"),
+        }
+        with _lock:
+            _state.update(
+                state="completed",
+                stage="Q4_K one-step generation completed",
+                completed=50,
+                total=50,
+                elapsed_seconds=wall_seconds,
+                result=report,
+            )
+    except Exception as exc:
+        with _lock:
+            cancelled = type(exc).__name__ == "GenerationCancelled"
+            _state.update(
+                state="cancelled" if cancelled else "error",
+                stage="Test cancelled" if cancelled else "Test failed",
+                error=f"{type(exc).__name__}: {exc}",
+                elapsed_seconds=time.perf_counter() - started,
+            )
+    finally:
+        if pipeline is not None:
+            try:
+                pipeline.close()
+            except Exception:
+                pass
+        with _lock:
+            _active_pipeline = None
+
+
+@app.get("/")
+def index():
+    return render_template_string(PAGE)
+
+
+@app.post("/api/run")
+def run_test():
+    with _lock:
+        if _state["state"] in {"queued", "running", "cancelling"}:
+            return jsonify({"error": "A Q4_K test is already running."}), 409
+    if not Q4_MODEL_PATH.is_file():
+        return jsonify({"error": f"Q4_K model not found: {Q4_MODEL_PATH}"}), 400
+    data = request.get_json(silent=True) or {}
+    prompt = str(data.get("prompt", "")).strip()
+    if not prompt:
+        return jsonify({"error": "Enter a prompt."}), 400
+    with _lock:
+        _state.update(
+            state="queued",
+            stage="Queued",
+            completed=0,
+            total=50,
+            started=None,
+            elapsed_seconds=0.0,
+            result=None,
+            error=None,
+        )
+    threading.Thread(
+        target=_run_test,
+        args=(prompt,),
+        daemon=True,
+        name="h3-q4k-sampler-test",
+    ).start()
+    return jsonify({"state": "queued"}), 202
+
+
+@app.get("/api/state")
+def api_state():
+    with _lock:
+        state = dict(_state)
+        state.pop("started", None)
+        if state["state"] in {"running", "cancelling"} and _state["started"] is not None:
+            state["elapsed_seconds"] = time.perf_counter() - _state["started"]
+        return jsonify(state)
+
+
+@app.post("/api/cancel")
+def cancel():
+    with _lock:
+        pipeline = _active_pipeline
+        if pipeline is None:
+            return jsonify({"accepted": False, "error": "No active test."}), 409
+        _state["state"] = "cancelling"
+    pipeline.cancel()
+    return jsonify({"accepted": True})
+
+
+@app.get("/api/video")
+def video_file():
+    with _lock:
+        result = _state.get("result")
+        path = result.get("video") if result else None
+    if not path or not Path(path).is_file():
+        return jsonify({"error": "No Q4_K test video is available."}), 404
+    return send_file(path, mimetype="video/mp4")
+
+
+if __name__ == "__main__":
+    if "Q3_K" not in SETTINGS.model_path.name:
+        raise RuntimeError("SETTINGS.model_path must identify the Q3_K FL2VA checkpoint.")
+    print("H3 Q4_K sampler test: http://127.0.0.1:7873", flush=True)
+    app.run(host="127.0.0.1", port=7873, debug=False, threaded=True)
