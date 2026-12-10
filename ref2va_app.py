@@ -245,7 +245,7 @@ async function refresh(){
   const remaining=(done>0&&total>done)?(s.elapsed_seconds||0)*(total-done)/done:0;
   $('eta').textContent=(s.status==='completed')?'00:00:00':(done>0&&total>done?hhmmss(remaining):'Calculating…');
   $('progress').style.width=p+'%';$('blocks').textContent=done+' / '+total;$('percent').textContent=Math.round(p)+'%';
-  if(s.status==='running'||s.status==='cancelling'){setRunning(true);setTimeout(refresh,650);return}
+  if(s.status==='queued'||s.status==='running'||s.status==='cancelling'){setRunning(true);setTimeout(refresh,650);return}
   setRunning(false);
   if(s.result){$('report').textContent=JSON.stringify(s.result,null,2);$('emptyPreview').hidden=true;$('resultVideo').hidden=false;$('resultVideo').src='/api/video';$('resultAudio').hidden=false;$('resultAudio').src='/api/audio';$('videoDownload').href='/api/video';$('videoDownload').hidden=false;$('audioDownload').href='/api/audio';$('audioDownload').hidden=false}
   else if(s.error){$('report').textContent=JSON.stringify({status:'FAILED',error:s.error},null,2)}
@@ -256,7 +256,7 @@ async function refresh(){
 $('run').onclick=async()=>{
  if(!selected.length){alert('Select at least one reference image.');return}
  if(!$('prompt').value.trim()){alert('Enter a video-generation prompt.');return}
- persist();setRunning(true);$('report').textContent='Starting REF2VA…';$('media').textContent='Generation in progress.';
+ persist();setRunning(true);$('report').textContent='Starting REF2VA…';
  const data=new FormData();data.append('prompt',$('prompt').value);
  for(const key of ['width','height','frames','fps','steps','seed','turbo_lora_path','turbo_lora_strength','mystic_lora_path','mystic_lora_strength'])data.append(key,$(key).value);
  selected.forEach(f=>data.append('images',f,f.name));
@@ -468,8 +468,17 @@ def run():
     except Exception as exc:
         return jsonify({"error": str(exc)}), 400
 
-    thread = threading.Thread(target=_run_generation, args=(args,), daemon=True)
-    thread.start()
+    with _lock:
+        if _state["status"] in {"queued", "running", "cancelling"}:
+            return jsonify({"error": "A REF2VA generation is already running."}), 409
+        _state.update(
+            status="queued", stage="Queued · waiting for generation worker",
+            completed=0, total=0, elapsed_seconds=0.0,
+            result=None, error=None, video_path=None, audio_path=None,
+            started=None,
+        )
+        thread = threading.Thread(target=_run_generation, args=(args,), daemon=True)
+        thread.start()
     return jsonify({"status": "queued"})
 
 
