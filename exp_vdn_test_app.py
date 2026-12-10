@@ -95,8 +95,28 @@ test_app.PAGE = test_app.PAGE.replace(
     f"Euler · {EXPERIMENT_STEPS} steps",
 ).replace(
     "const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:$('prompt').value,seed,budget,cudaRowTile,turboPath,turboStrength,mysticPath,mysticStrength})});",
-    "const body=new FormData();body.append('prompt',$('prompt').value);body.append('seed',String(seed));body.append('budget',String(budget));body.append('cudaRowTile',String(cudaRowTile));body.append('turboPath',turboPath);body.append('turboStrength',String(turboStrength));body.append('mysticPath',mysticPath);body.append('mysticStrength',String(mysticStrength));if($('i2vImage').files[0])body.append('image',$('i2vImage').files[0]);const r=await fetch('/api/run',{method:'POST',body});"
+    "const body=new FormData();for(const [k,v] of Object.entries({prompt:$('prompt').value,seed,budget,cudaRowTile,turboPath,turboStrength,mysticPath,mysticStrength,width:Number($('width').value),height:Number($('height').value),frames:Number($('frames').value),steps:Number($('steps').value)}))body.append(k,String(v));if(window.__h3ChosenImage)body.append('image',window.__h3ChosenImage,'first-frame');const r=await fetch('/api/run',{method:'POST',body});"
 )
+
+test_app.PAGE = test_app.PAGE.replace("</style>", ".section-head{margin:18px 0 6px;padding-top:12px;border-top:1px solid #304054;color:#cbd8e8;font-size:10px;font-weight:900;letter-spacing:1px}.row.three{grid-template-columns:repeat(3,minmax(0,1fr))}#imagePreviewWrap img{border:1px solid #344a63} @media(max-width:800px){.row.three{grid-template-columns:repeat(3,minmax(0,1fr))}}</style>");
+test_app.PAGE = test_app.PAGE.replace("</script>", [
+"const prefIds=['prompt','width','height','frames','steps','seed','budget','cudaRowTile','turboPath','turboStrength','mysticPath','mysticStrength'];",
+"const prefKey='h3.exp.vdn.preferences.v2',dbName='h3-exp-vdn-assets',storeName='images',imageKey='first-frame';",
+"function savePrefs(){const p={};prefIds.forEach(id=>p[id]=$(id).value);try{localStorage.setItem(prefKey,JSON.stringify(p));}catch(e){}}",
+"function restorePrefs(){try{const p=JSON.parse(localStorage.getItem(prefKey)||'{}');prefIds.forEach(id=>{if(p[id]!==undefined)$(id).value=p[id];});}catch(e){}}",
+"function openDb(){return new Promise((ok,no)=>{const r=indexedDB.open(dbName,1);r.onupgradeneeded=()=>r.result.createObjectStore(storeName);r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);});}",
+"async function saveBlob(b){const d=await openDb();await new Promise((ok,no)=>{const t=d.transaction(storeName,'readwrite');t.objectStore(storeName).put(b,imageKey);t.oncomplete=ok;t.onerror=()=>no(t.error);});d.close();}",
+"async function readBlob(){const d=await openDb();const b=await new Promise((ok,no)=>{const r=d.transaction(storeName).objectStore(storeName).get(imageKey);r.onsuccess=()=>ok(r.result||null);r.onerror=()=>no(r.error);});d.close();return b;}",
+"async function deleteBlob(){const d=await openDb();await new Promise((ok,no)=>{const t=d.transaction(storeName,'readwrite');t.objectStore(storeName).delete(imageKey);t.oncomplete=ok;t.onerror=()=>no(t.error);});d.close();}",
+"function showBlob(b){window.__h3ChosenImage=b;$('imagePreview').src=URL.createObjectURL(b);$('imagePreviewWrap').hidden=false;}",
+"restorePrefs();prefIds.forEach(id=>$(id).addEventListener('input',savePrefs));",
+"$('i2vImage').addEventListener('change',async()=>{const f=$('i2vImage').files[0];if(!f)return;if(!['image/png','image/jpeg','image/webp'].includes(f.type)||f.size>20*1024*1024){$('stage').textContent='Use PNG/JPG/WEBP up to 20 MB.';$('i2vImage').value='';return;}showBlob(f);try{await saveBlob(f);}catch(e){$('stage').textContent='Could not save image in browser storage: '+e.message;}});",
+"$('removeImage').addEventListener('click',async()=>{window.__h3ChosenImage=null;$('i2vImage').value='';$('imagePreviewWrap').hidden=true;$('imagePreview').removeAttribute('src');try{await deleteBlob();}catch(e){}});",
+"(async()=>{try{const b=await readBlob();if(b)showBlob(b);}catch(e){}})();",
+"$('run').addEventListener('click',()=>{const w=Number($('width').value),h=Number($('height').value),f=Number($('frames').value),n=Number($('steps').value);if(!Number.isInteger(w)||!Number.isInteger(h)||w<256||h<256||w>1024||h>1024||w%32||h%32){$('stage').textContent='Width/height must be 256–1024 and multiples of 32.';return;}if(!Number.isInteger(f)||f<1||f>257){$('stage').textContent='Frames must be 1–257.';return;}if(!Number.isInteger(n)||n<1||n>100){$('stage').textContent='Steps must be 1–100.';return;}savePrefs();});",
+"</script>"
+].join("\n"));
+
 test_app.PORT = 7875
 test_app.app.config["MAX_CONTENT_LENGTH"] = 21 * 1024 * 1024
 
