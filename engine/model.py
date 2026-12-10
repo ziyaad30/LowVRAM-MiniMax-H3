@@ -54,7 +54,7 @@ class StandaloneH3Model:
                     self.gguf,
                     block_index=index,
                     device="cpu",
-                    row_tile=CUDA_ROW_TILE,
+                    row_tile=DEFAULT_CUDA_ROW_TILE,
                     token_tile=TOKEN_TILE,
                     query_chunk=QUERY_CHUNK,
                     key_chunk=KEY_CHUNK,
