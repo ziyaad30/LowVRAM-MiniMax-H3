@@ -36,12 +36,15 @@ From the repository root, after switching to this branch:
 python exp_vdn_test_app.py
 ```
 
-Open http://127.0.0.1:7875.
+Open http://127.0.0.1:7875. The experimental app defaults to **one denoising
+step** so the first test takes roughly one transformer pass rather than a
+full multi-step generation. Set `EXP_VDN_STEPS=4` for a four-step comparison.
 
 Optional local-window radius (in latent video frames; default 1):
 
 ```powershell
 $env:EXP_VDN_WINDOW_RADIUS = "2"
+$env:EXP_VDN_STEPS = "4"
 python exp_vdn_test_app.py
 ```
 
