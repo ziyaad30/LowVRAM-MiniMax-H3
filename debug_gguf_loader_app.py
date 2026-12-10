@@ -17,7 +17,8 @@ from management.settings import SETTINGS
 from engine.h3_stream_linear import (
     GGUF, TYPE_Q2_K, TYPE_Q3_K, TYPE_Q4_K,
     Q4K_BLOCK_ELEMENTS, Q4K_BLOCK_BYTES,
-    decode_q4k, decode_q4k_reference, _decode_q4k_torch, test_q4k_decoder,
+    decode_q4k, decode_q4k_reference, _decode_q4k_torch,
+    test_q3k_decoder, test_q4k_decoder,
 )
 
 ROOT = Path(__file__).resolve().parent
@@ -102,8 +103,10 @@ def inspect_model(path_text: str) -> str:
             lines.append(f"Q4 BLOCK LAYOUT: 256 values / 144 bytes | {'PASS' if not bad_alignment else 'FAIL alignment'}")
             if bad_alignment:
                 lines.append(f"BAD Q4 MATRIX WIDTHS: {len(bad_alignment)}")
+            test_q3k_decoder()
             test_q4k_decoder()
-            lines.append("Q4 SYNTHETIC PARITY: PASS (reference / Numba / Torch CPU" +
+            lines.append("Q3_K REGRESSION PARITY: PASS")
+            lines.append("Q4_K SYNTHETIC PARITY: PASS (reference / Numba / Torch CPU" +
                          (" / CUDA)" if torch.cuda.is_available() else ")"))
             sample_name = next(
                 (t.name for t in gguf.tensors.values()
