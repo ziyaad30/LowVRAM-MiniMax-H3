@@ -35,7 +35,6 @@ Supported GGML types:
 """
 
 import argparse
-import math
 import mmap
 import os
 import struct
@@ -46,16 +45,6 @@ import numpy as np
 import torch
 from numba import config, njit, prange, set_num_threads
 
-
-try:
-    import triton as _triton
-    import triton.language as _tl
-except Exception:
-    _triton = None
-    _tl = None
-
-# Enabled only by test_app.py; the production/debug app keeps the proven path.
-USE_TRITON_Q4K_FUSED = False
 
 # ============================================================
 # CONFIGURATION
@@ -1057,117 +1046,6 @@ def test_q4k_decoder():
 
 
 # ============================================================
-# EXPERIMENTAL FUSED Q4_K DEQUANTIZE + GEMM
-# ============================================================
-
-if _triton is not None:
-    @_triton.jit
-    def _q4k_fused_gemm_kernel(X, P, O,
-                               TOKENS: _tl.constexpr,
-                               INPUT_WIDTH: _tl.constexpr,
-                               ROWS: _tl.constexpr,
-                               ROW_BYTES: _tl.constexpr,
-                               OUT_STRIDE: _tl.constexpr,
-                               ROW_OFFSET: _tl.constexpr,
-                               BM: _tl.constexpr,
-                               BN: _tl.constexpr,
-                               BK: _tl.constexpr):
-        pid_m = _tl.program_id(0)
-        pid_n = _tl.program_id(1)
-        rm = pid_m * BM + _tl.arange(0, BM)
-        rn = pid_n * BN + _tl.arange(0, BN)
-        rk = _tl.arange(0, BK)
-        acc = _tl.zeros((BM, BN), dtype=_tl.float32)
-
-        for block in range(INPUT_WIDTH // 256):
-            k = block * 256 + rk
-            group = rk // 64
-            half = (rk % 64) // 32
-            lane = rk % 32
-            scale_index = group * 2 + half
-            row_base = rn * ROW_BYTES + block * 144
-
-            packed_q = _tl.load(
-                P + row_base[:, None] + 16 + group[None, :] * 32 + lane[None, :],
-                (rn[:, None] < ROWS) & (rk[None, :] < 256), other=0
-            ).to(_tl.int32)
-            q_low = packed_q & 15
-            q_high = packed_q >> 4
-            qv = _tl.where(half[None, :] == 0, q_low, q_high).to(_tl.float32)
-
-            s_a = _tl.load(P + row_base[:, None] + 4 + scale_index[None, :],
-                           (rn[:, None] < ROWS), other=0).to(_tl.int32)
-            s_b = _tl.load(P + row_base[:, None] + 4 + scale_index[None, :] + 4,
-                           (rn[:, None] < ROWS), other=0).to(_tl.int32)
-            s_c = _tl.load(P + row_base[:, None] + 4 + scale_index[None, :] - 4,
-                           (rn[:, None] < ROWS) & (scale_index[None, :] >= 4), other=0).to(_tl.int32)
-            scale = _tl.where(scale_index[None, :] < 4, s_a & 63, (s_b & 15) | ((s_c >> 6) << 4))
-            minimum = _tl.where(scale_index[None, :] < 4, s_b & 63, (s_b >> 4) | ((s_a >> 6) << 4))
-
-            # The packed source is uint8: explicitly assemble each little-endian
-            # FP16 word from both bytes before bitcasting. Loading one byte and
-            # widening it to uint16 corrupts every Q4_K block scale.
-            d_lo = _tl.load(P + row_base, rn < ROWS, other=0).to(_tl.uint16)
-            d_hi = _tl.load(P + row_base + 1, rn < ROWS, other=0).to(_tl.uint16)
-            dm_lo = _tl.load(P + row_base + 2, rn < ROWS, other=0).to(_tl.uint16)
-            dm_hi = _tl.load(P + row_base + 3, rn < ROWS, other=0).to(_tl.uint16)
-            d_bits = d_lo | (d_hi << 8)
-            dm_bits = dm_lo | (dm_hi << 8)
-            d = _tl.cast(d_bits, _tl.float16, bitcast=True).to(_tl.float32)
-            dmin = _tl.cast(dm_bits, _tl.float16, bitcast=True).to(_tl.float32)
-            weight = d[:, None] * scale.to(_tl.float32) * qv - dmin[:, None] * minimum.to(_tl.float32) * _tl.full((1, BK), 1.0, _tl.float32)
-
-            x = _tl.load(X + rm[:, None] * INPUT_WIDTH + k[None, :],
-                         (rm[:, None] < TOKENS) & (k[None, :] < INPUT_WIDTH), other=0)
-            acc += _tl.dot(x, _tl.trans(weight), input_precision="ieee")
-
-        _tl.store(O + rm[:, None] * OUT_STRIDE + (ROW_OFFSET + rn[None, :]),
-                  acc, (rm[:, None] < TOKENS) & (rn[None, :] < ROWS))
-
-
-@torch.inference_mode()
-def _q4k_fused_gemm(activation, packed, output, row_offset, row_count, input_width, row_bytes):
-    if _triton is None:
-        raise RuntimeError("Fused Q4_K test requested but Triton is unavailable")
-    tokens = activation.shape[0]
-    _q4k_fused_gemm_kernel[( _triton.cdiv(tokens, 16), _triton.cdiv(row_count, 16) )](
-        activation, packed, output,
-        tokens, input_width, row_count, row_bytes, output.shape[1], row_offset,
-        16, 16, 256, num_warps=4, num_stages=1,
-    )
-
-
-@torch.inference_mode()
-def test_q4k_fused_gemm():
-    """CUDA correctness gate for the experimental fused Q4_K projection."""
-    if not torch.cuda.is_available():
-        raise RuntimeError("CUDA is required for the fused Q4_K test")
-    if _triton is None:
-        raise RuntimeError("Triton is required for the fused Q4_K test")
-    rng = np.random.default_rng(20261210)
-    rows, tokens, width = 17, 19, 512
-    raw = rng.integers(0, 256, size=rows * (width // 256) * Q4K_BLOCK_BYTES, dtype=np.uint8)
-    blocks = raw.reshape(rows * (width // 256), Q4K_BLOCK_BYTES)
-    factors = rng.uniform(0.001, 0.05, size=(len(blocks), 2)).astype("<f2")
-    blocks[:, :4] = factors.view(np.uint8).reshape(-1, 4)
-    decoded = _decode_q4k_torch(raw.tobytes(), rows, width, "cpu")
-    x = torch.from_numpy(rng.standard_normal((tokens, width), dtype=np.float32)).cuda()
-    expected = x @ decoded.cuda().T
-    packed = torch.from_numpy(raw.copy()).cuda()
-    actual = torch.empty((tokens, rows), dtype=torch.float32, device="cuda")
-    _q4k_fused_gemm(x, packed, actual, 0, rows, width, (width // 256) * Q4K_BLOCK_BYTES)
-    torch.cuda.synchronize()
-    max_error = float((actual - expected).abs().max().item())
-    scale = max(float(expected.abs().max().item()), 1.0)
-    scaled_error = max_error / scale
-    if not math.isfinite(scaled_error) or scaled_error > 2e-4:
-        raise RuntimeError(f"Fused Q4_K parity failed: max_abs={max_error:.3e}, scaled={scaled_error:.3e}")
-    del decoded, x, expected, packed, actual
-    torch.cuda.empty_cache()
-    return {"passed": True, "max_abs_error": max_error, "scaled_max_error": scaled_error}
-
-
-# ============================================================
 # OTHER GGML WEIGHT DECODERS
 # ============================================================
 
@@ -1373,24 +1251,7 @@ class TiledGGUFLinear(torch.nn.Module):
                 # raw is a memoryview into the mmap, not a copied host buffer.
                 raw_bytes = 0
 
-                if self.device.type == "cuda" and self.ggml_type == TYPE_Q4_K and USE_TRITON_Q4K_FUSED:
-                    packed_array = np.frombuffer(raw, dtype=np.uint8)
-                    packed = torch.from_numpy(packed_array.copy()).to(device=self.device)
-                    row_bytes = (self.input_width // 256) * Q4K_BLOCK_BYTES
-                    fused_start = torch.cuda.Event(enable_timing=True) if profile_stages else None
-                    fused_end = torch.cuda.Event(enable_timing=True) if profile_stages else None
-                    if fused_start is not None:
-                        fused_start.record()
-                    _q4k_fused_gemm(
-                        activation, packed, output, row_start, rows,
-                        self.input_width, row_bytes,
-                    )
-                    if fused_end is not None:
-                        fused_end.record()
-                        matmul_events.append((fused_start, fused_end))
-                    del packed
-                    weight = None
-                elif self.device.type == "cuda" and self.ggml_type in (TYPE_Q2_K, TYPE_Q3_K, TYPE_Q4_K):
+                if self.device.type == "cuda" and self.ggml_type in (TYPE_Q2_K, TYPE_Q3_K, TYPE_Q4_K):
                     decode_start = torch.cuda.Event(enable_timing=True) if profile_stages else None
                     decode_end = torch.cuda.Event(enable_timing=True) if profile_stages else None
                     if decode_start is not None:
