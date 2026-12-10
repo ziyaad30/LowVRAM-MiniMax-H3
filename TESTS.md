@@ -30,6 +30,20 @@ Other reported averages: LoRA loading about 3.09 s per step; block staging and o
 
 **Important profiling scope:** the current `attention` timer is a broad attention-branch timer. It includes QKV projection, normalization/RoPE, Kitchen attention, output projection, and residual work. The `mlp` timer includes FC1, SwiGLU, FC2, and residual work. These are not isolated kernel timings.
 
+## Latest completed baseline — 2026-12-10
+
+User-provided repeat run, same reported test setup (480×480, 39 frames, 4 Euler steps, 50 blocks, fixed sparse budget 30%):
+
+| Step | Attention | MLP | 50-block forward |
+|---|---:|---:|---:|
+| 1 | 47.96 s | 51.77 s | 105.17 s |
+| 2 | 49.05 s | 53.62 s | 107.98 s |
+| 3 | 48.94 s | 53.61 s | 107.93 s |
+| 4 | 48.25 s | 52.28 s | 105.94 s |
+| **Average** | **48.55 s** | **52.82 s** | **106.76 s** |
+
+Compared with the prior recorded baseline, this run averaged about 0.14 s more attention, 1.26 s more MLP, and 1.37 s more 50-block forward time per step. This is ordinary run-to-run variation until repeated controlled runs establish otherwise. It does not identify the internal projection/kernel split.
+
 ## Completed code changes
 
 - **2026-12-10 — Commit `1014fda1797579c46d25f6e9bd751f452d86832f`:** updated `test_app.py` to capture `[H3 PROFILE]` output, show it in the UI during the run, and provide a Copy Profile button. Profiler lines are filtered from stdout. Verified by fetching the committed file from GitHub.
@@ -38,6 +52,14 @@ Other reported averages: LoRA loading about 3.09 s per step; block staging and o
 - **2026-12-10 — Commit `29e23fe68ab6a5339acf3e3c1dfe056e5b9fa6f2`:** removed the profiling flag from `debug_q4k_sampler_app.py`; the working generation app must remain free of test-only profiling changes.
 
 ## Experiments not yet run
+
+### Isolated projection timing instrumentation — CODE PUSHED, NOT YET RUN
+
+- Added per-step aggregate timing for QKV projection, attention output projection, MLP FC1, and MLP FC2 across all 50 blocks.
+- Timers wrap each streamed linear call and synchronize CUDA before/after only when profiling is enabled. The timing measures the complete `TiledGGUFLinear` call, including tile decode and matmul; it does not yet split decode from matmul.
+- These projection subtotals are included within the existing attention/MLP totals; do not add them to the broad totals.
+- Runtime correctness, overhead, and timings are **not yet tested**. Compare with the same setup and inspect the new `[H3 PROFILE DETAIL]` line.
+
 
 ### Projection row-tile sweep — proposed, NOT TESTED
 
@@ -50,7 +72,7 @@ Hypothesis: larger Q4_K projection row tiles (512 and 1024 versus the current CU
 - Compare the same prompt, seed, dimensions, frame count, steps, LoRAs, and sparse budget. Record wall time, per-step transformer time, peak VRAM, peak system RAM, and whether output completes.
 - Test one tile size at a time; do not combine it with attention/MLP kernel changes.
 
-### Isolated projection profiling — NOT TESTED
+### Further projection breakdown — NOT TESTED
 
 - Need separate timings for QKV, attention output, FC1, and FC2 projections, and ideally decode versus matmul time.
 - Current broad branch timers do not isolate these costs.
