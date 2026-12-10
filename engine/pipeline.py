@@ -88,6 +88,7 @@ class H3Pipeline:
         mystic_lora_path: str | Path | None = None,
         mystic_lora_strength: float = 0.9,
         image_path: str | Path | None = None,
+        last_image_path: str | Path | None = None,
         guide_video_frames: np.ndarray | None = None,
         guide_audio_path: str | Path | None = None,
         guide_frame_index: int = 0,
@@ -117,11 +118,30 @@ class H3Pipeline:
             try:
                 image_latent = image_encoder.encode(image_path, width, height)
                 keyframes.append({"latent": image_latent, "resolved_frame_index": 0})
-                print("[H3 I2V] First-frame conditioning is ready.", flush=True)
+                print("[H3 FL2VA] First-frame conditioning is ready at frame 0.", flush=True)
             finally:
                 image_encoder.close()
         if self._cancel_event.is_set():
-            raise GenerationCancelled("Generation cancelled after I2V image encoding.")
+            raise GenerationCancelled("Generation cancelled after first-frame image encoding.")
+
+        if last_image_path:
+            if stage_callback is not None:
+                stage_callback("Encoding last-frame image")
+            last_image_encoder = H3ImageConditionEncoder(self.video_vae_path)
+            try:
+                last_image_latent = last_image_encoder.encode(last_image_path, width, height)
+                keyframes.append({
+                    "latent": last_image_latent,
+                    "resolved_frame_index": int(frames) - 1,
+                })
+                print(
+                    f"[H3 FL2VA] Last-frame conditioning is ready at frame {int(frames) - 1}.",
+                    flush=True,
+                )
+            finally:
+                last_image_encoder.close()
+        if self._cancel_event.is_set():
+            raise GenerationCancelled("Generation cancelled after endpoint image encoding.")
         if (guide_video_frames is None) != (guide_audio_path is None):
             raise ValueError("Video and audio guide inputs must be supplied together.")
         if guide_video_frames is not None:
