@@ -210,6 +210,8 @@ def _run_test(prompt: str, seed: int, budget: float, cuda_row_tile: int,
     global _active_pipeline
     # Experimental optimization is isolated to this diagnostic app.
     h3_stream_linear.USE_TRITON_Q4K_FUSED = True
+    parity = h3_stream_linear.test_q4k_fused_gemm()
+    print(f"[H3 FUSED Q4_K] parity=PASS scaled_max_error={parity['scaled_max_error']:.3e}", flush=True)
     started = time.perf_counter()
     pipeline = None
     actual_seed = secrets.randbelow(2**32) if seed == -1 else seed
