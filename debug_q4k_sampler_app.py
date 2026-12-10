@@ -74,7 +74,7 @@ button.cancel{background:#42232d;color:#ffb3c0;border:1px solid #77404e}
 #stage{font-weight:750;color:#dce8f8;margin-top:14px}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1119;border:1px solid #29394c;border-radius:9px;padding:13px;color:#c8d7e9;font:11px/1.55 Consolas,monospace;max-height:420px;overflow:auto}
 textarea{width:100%;min-height:82px;resize:vertical;background:#0b1119;border:1px solid #344255;border-radius:8px;color:#e8edf5;padding:10px;font:13px/1.5 Segoe UI,Arial}
-.controls{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}.control label{display:block;color:#91a0b4;font-size:10px;font-weight:800;letter-spacing:1px;margin-bottom:6px}.control input{width:100%;background:#0b1119;border:1px solid #344255;border-radius:8px;color:#e8edf5;padding:11px;font:15px Segoe UI,Arial}.control.full{grid-column:1/-1}.result-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}.image-thumb[hidden]{display:none}.image-thumb{position:relative;display:inline-flex;align-items:center;justify-content:center;width:100%;max-width:320px;height:190px;background:#080d13;border:1px solid #344255;border-radius:9px;overflow:hidden}.image-thumb img{display:block;max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain}.remove-image{position:absolute;top:8px;right:8px;width:30px;height:30px;padding:0;border-radius:50%;background:#202b39;color:#fff;border:1px solid #718096;font-size:21px;line-height:1;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px #0009}.remove-image:hover{background:#713746}.result-head button{padding:8px 12px;font-size:11px}
+.controls{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}.control label{display:block;color:#91a0b4;font-size:10px;font-weight:800;letter-spacing:1px;margin-bottom:6px}.control input,.control select{width:100%;background:#0b1119;border:1px solid #344255;border-radius:8px;color:#e8edf5;padding:11px;font:15px Segoe UI,Arial}.control.full{grid-column:1/-1}.result-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}.image-thumb[hidden]{display:none}.image-thumb{position:relative;display:inline-flex;align-items:center;justify-content:center;width:100%;max-width:320px;height:190px;background:#080d13;border:1px solid #344255;border-radius:9px;overflow:hidden}.image-thumb img{display:block;max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain}.remove-image{position:absolute;top:8px;right:8px;width:30px;height:30px;padding:0;border-radius:50%;background:#202b39;color:#fff;border:1px solid #718096;font-size:21px;line-height:1;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px #0009}.remove-image:hover{background:#713746}.result-head button{padding:8px 12px;font-size:11px}
 video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:12px}
 @media(max-width:820px){main{grid-template-columns:minmax(0,1fr);padding:22px 16px 32px;gap:0}h1,.sub,.settings-panel,.right-column{grid-column:1;grid-row:auto}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.actions{flex-direction:row}}@media(max-width:480px){.actions{flex-direction:column}.panel{padding:15px}.controls{gap:9px}}
 </style></head>
@@ -88,7 +88,7 @@ video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:1
   <div class="metric"><span>FPS</span><b>24</b></div>
   <div class="metric"><span>SAMPLER</span><b>Euler</b></div>
   <div class="metric"><span>SEED</span><b id="seedDisplay">42</b></div>
-  <div class="metric"><span>ATTENTION</span><b>30% sparse</b></div>
+  <div class="metric"><span>ATTENTION</span><b id="attentionDisplay">30% sparse</b></div>
  </div>
  <div class="controls" id="imageControls"><div class="control full"><label for="imageInput">FIRST FRAME IMAGE · I2V</label><input id="imageInput" type="file" accept="image/png,image/jpeg,image/webp"></div><div class="control full"><div class="image-thumb" id="imageThumb" hidden><img id="imagePreview" alt="Selected first frame preview"><button class="remove-image" id="removeImage" type="button" aria-label="Remove selected image" title="Remove image">×</button></div></div></div>
  <p class="sub" style="margin:15px 0 7px">PROMPT</p>
@@ -99,6 +99,7 @@ video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:1
   <div class="control"><label for="frames">FRAME COUNT</label><input id="frames" type="number" min="5" step="17" value="39"></div>
   <div class="control"><label for="steps">SAMPLING STEPS</label><input id="steps" type="number" min="1" step="1" value="1"></div>
   <div class="control"><label for="seed">SEED (-1 = RANDOM)</label><input id="seed" type="number" min="-1" step="1" value="42"></div>
+  <div class="control"><label for="sparseBudget">SPARSE ATTENTION</label><select id="sparseBudget"><option value="0.15">15% sparse</option><option value="0.20">20% sparse</option><option value="0.25">25% sparse</option><option value="0.30" selected>30% sparse</option><option value="0.40">40% sparse</option><option value="0.50">50% sparse</option><option value="1.00">Dense (100%)</option></select></div>
  </div>
  <p class="sub" id="duration" style="margin:8px 0 0">39 frames · 1.63 seconds at 24 FPS</p>
  <div class="controls">
@@ -133,7 +134,7 @@ const $=id=>document.getElementById(id);
 let poll=null;
 let rememberedImageData=null;
 const storageKey="lowvram_minimax_h3_q4k_sampler_v1";
-const inputIds=["width","height","frames","steps","seed","turboPath","turboStrength","mysticPath","mysticStrength","prompt"];
+const inputIds=["width","height","frames","steps","seed","sparseBudget","turboPath","turboStrength","mysticPath","mysticStrength","prompt"];
 function persistInputs(){const values={};for(const id of inputIds)values[id]=$(id).value;values.imageData=rememberedImageData;try{localStorage.setItem(storageKey,JSON.stringify(values));}catch(e){$("stage").textContent="Settings saved; selected image is too large for browser storage.";}}
 function restoreInputs(){try{const v=JSON.parse(localStorage.getItem(storageKey)||"{}");for(const id of inputIds)if(v[id]!==undefined)$(id).value=v[id];rememberedImageData=v.imageData||null;if(rememberedImageData){$("imagePreview").src=rememberedImageData;$("imageThumb").hidden=false;}}catch(e){localStorage.removeItem(storageKey);}}
 const clock=s=>{s=Math.max(0,Math.floor(Number(s)||0));return [Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(v=>String(v).padStart(2,'0')).join(':')};
@@ -162,24 +163,27 @@ async function refresh(){
 function updateDuration(){const f=Math.max(0,Number($('frames').value)||0);$('duration').textContent=f+' frames · '+(f/24).toFixed(2)+' seconds at 24 FPS';}
 function updateResolution(){$('resolution').textContent=($('width').value||'—')+' × '+($('height').value||'—');}
 function updateSeed(){$('seedDisplay').textContent=$('seed').value==='-1'?'Random':($('seed').value||'—');}
+function updateAttention(){$('attentionDisplay').textContent=$('sparseBudget').value==='1'?'Dense (100%)':(Number($('sparseBudget').value)*100)+'% sparse';}
 inputIds.forEach(id=>$(id).addEventListener('input',persistInputs));
 $('removeImage').addEventListener('click',()=>{rememberedImageData=null;$('imageInput').value='';$('imagePreview').removeAttribute('src');$('imageThumb').hidden=true;persistInputs();});
 $('imageInput').addEventListener('change',async()=>{const file=$('imageInput').files[0];if(!file){rememberedImageData=null;$('imageThumb').hidden=true;$('imagePreview').removeAttribute('src');persistInputs();return;}try{if(file.size<=1200000){const reader=new FileReader();reader.onload=()=>{rememberedImageData=String(reader.result);$('imagePreview').src=rememberedImageData;$('imageThumb').hidden=false;persistInputs();};reader.readAsDataURL(file);}else{const bitmap=await createImageBitmap(file);const scale=Math.min(1,1600/Math.max(bitmap.width,bitmap.height));const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();rememberedImageData=canvas.toDataURL('image/webp',0.82);$('imagePreview').src=rememberedImageData;$('imageThumb').hidden=false;persistInputs();}}catch(e){$('report').textContent='Could not load the selected image: '+e.message;}});
-restoreInputs();$('frames').addEventListener('input',updateDuration);$('width').addEventListener('input',updateResolution);$('height').addEventListener('input',updateResolution);$('seed').addEventListener('input',updateSeed);updateDuration();updateResolution();updateSeed();
+restoreInputs();$('frames').addEventListener('input',updateDuration);$('width').addEventListener('input',updateResolution);$('height').addEventListener('input',updateResolution);$('seed').addEventListener('input',updateSeed);updateDuration();updateResolution();updateSeed();updateAttention();
+$('sparseBudget').addEventListener('change',updateAttention);
 $('run').onclick=async()=>{
  const imageData=rememberedImageData,mode=imageData?'I2V':'T2V';
- const width=Number($('width').value),height=Number($('height').value),frames=Number($('frames').value),steps=Number($('steps').value),seed=Number($('seed').value),turboStrength=Number($('turboStrength').value),turboPath=$('turboPath').value.trim(),mysticStrength=Number($('mysticStrength').value),mysticPath=$('mysticPath').value.trim();
+ const width=Number($('width').value),height=Number($('height').value),frames=Number($('frames').value),steps=Number($('steps').value),seed=Number($('seed').value),sparseBudget=Number($('sparseBudget').value),turboStrength=Number($('turboStrength').value),turboPath=$('turboPath').value.trim(),mysticStrength=Number($('mysticStrength').value),mysticPath=$('mysticPath').value.trim();
  if(mode==='I2V'&&!imageData){$('report').textContent='Choose a first-frame image for I2V.';return;}
  persistInputs();
  if(!Number.isInteger(width)||width<32||width%32!==0||!Number.isInteger(height)||height<32||height%32!==0){$('report').textContent='Width and height must be whole numbers and multiples of 32 (minimum 32).';return;}
  if(!Number.isInteger(seed)||seed< -1){$('report').textContent='Seed must be -1 (random) or a whole number greater than or equal to 0.';return;}
  if(!Number.isInteger(frames)||frames<5||(frames-5)%17!==0){$('report').textContent='Frames must be 5 + 17*n (5, 22, 39, 56, …).';return;}
  if(!Number.isInteger(steps)||steps<1){$('report').textContent='Enter a whole step count greater than 0.';return;}
+ if(![0.15,0.20,0.25,0.30,0.40,0.50,1.00].includes(sparseBudget)){$('report').textContent='Select a supported sparse attention budget.';return;}
  if(!Number.isFinite(turboStrength)||turboStrength<0){$('report').textContent='Turbo strength must be a non-negative number.';return;}
  if(!Number.isFinite(mysticStrength)||mysticStrength<0){$('report').textContent='Mystic-V5 strength must be a non-negative number.';return;}
  $('report').textContent='';$('videoPanel').hidden=true;$('video').removeAttribute('src');$('video').load();
  try{
-  const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode,image_data_url:mode==='I2V'?imageData:null,prompt:$('prompt').value,width,height,frames,steps,seed,turbo_lora_path:turboPath,turbo_lora_strength:turboStrength,mystic_lora_path:mysticPath,mystic_lora_strength:mysticStrength})});
+  const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode,image_data_url:mode==='I2V'?imageData:null,prompt:$('prompt').value,width,height,frames,steps,seed,turbo_lora_path:turboPath,turbo_lora_strength:turboStrength,mystic_lora_path:mysticPath,mystic_lora_strength:mysticStrength,sparse_video_budget:sparseBudget})});
   const d=await r.json();if(!r.ok)throw Error(d.error||'Could not start test');
   await refresh();if(!poll)poll=setInterval(refresh,1000);
  }catch(e){$('report').textContent='FAILED\n'+e.message;}
@@ -190,7 +194,7 @@ refresh();
 </script></body></html>"""
 
 
-def _run_test(prompt: str, width: int, height: int, frames: int, steps: int, seed: int, turbo_lora_path: str, turbo_lora_strength: float, mystic_lora_path: str, mystic_lora_strength: float, mode: str, image_path: str | None) -> None:
+def _run_test(prompt: str, width: int, height: int, frames: int, steps: int, seed: int, turbo_lora_path: str, turbo_lora_strength: float, mystic_lora_path: str, mystic_lora_strength: float, sparse_video_budget: float, mode: str, image_path: str | None) -> None:
     global _active_pipeline
     started = time.perf_counter()
     pipeline = None
@@ -256,7 +260,7 @@ def _run_test(prompt: str, width: int, height: int, frames: int, steps: int, see
             lora_strength=turbo_lora_strength,
             mystic_lora_path=mystic_lora_path or None,
             mystic_lora_strength=mystic_lora_strength,
-            sparse_video_budget=0.30,
+            sparse_video_budget=sparse_video_budget,
             use_triton_attention=False,
             trim_working_set=True,
             trim_interval_blocks=10,
@@ -286,7 +290,7 @@ def _run_test(prompt: str, width: int, height: int, frames: int, steps: int, see
                 "audio_shift": 3.0,
                 "seed": actual_seed,
             },
-            "attention": "Kitchen INT8 sparse 64Q x 32KV · 30%",
+            "attention": f"Kitchen INT8 sparse 64Q x 32KV · {sparse_video_budget * 100:g}%" if sparse_video_budget < 1 else "Kitchen INT8 dense 64Q x 32KV",
             "turbo_lora": turbo_summary,
             "mystic_v5_lora": mystic_summary,
             "sampler_seconds": result.get("elapsed_seconds"),
@@ -358,18 +362,22 @@ def run_test():
     raw_frames = data.get("frames", TEST_FRAMES)
     raw_steps = data.get("steps", TEST_STEPS)
     raw_seed = data.get("seed", TEST_SEED)
+    raw_sparse_budget = data.get("sparse_video_budget", 0.30)
     try:
         width = int(raw_width)
         height = int(raw_height)
         frames = int(raw_frames)
         steps = int(raw_steps)
         seed = int(raw_seed)
+        sparse_video_budget = float(raw_sparse_budget)
         if any(isinstance(v, bool) for v in (raw_width, raw_height, raw_frames, raw_steps, raw_seed)):
             raise ValueError("Boolean values are not valid counts.")
         if any(float(raw) != parsed for raw, parsed in ((raw_width,width),(raw_height,height),(raw_frames,frames),(raw_steps,steps),(raw_seed,seed))):
             raise ValueError("Counts must be whole numbers.")
     except (TypeError, ValueError, OverflowError):
         return jsonify({"error": "Width, height, frames, steps and seed must be whole numbers."}), 400
+    if sparse_video_budget not in {0.15, 0.20, 0.25, 0.30, 0.40, 0.50, 1.0}:
+        return jsonify({"error": "Unsupported sparse attention budget."}), 400
     if width < 32 or width % 32 != 0 or height < 32 or height % 32 != 0:
         return jsonify({"error": "Width and height must be multiples of 32 (minimum 32)."}), 400
     if seed < -1:
@@ -424,7 +432,7 @@ def run_test():
     try:
         threading.Thread(
         target=_run_test,
-        args=(prompt, width, height, frames, steps, seed, turbo_lora_path, turbo_lora_strength, mystic_lora_path, mystic_lora_strength, mode, image_path),
+        args=(prompt, width, height, frames, steps, seed, turbo_lora_path, turbo_lora_strength, mystic_lora_path, mystic_lora_strength, sparse_video_budget, mode, image_path),
         daemon=True,
         name="h3-q4k-sampler-test",
         ).start()
