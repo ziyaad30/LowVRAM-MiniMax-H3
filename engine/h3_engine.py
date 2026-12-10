@@ -528,6 +528,7 @@ class H3InferenceEngine:
         mlp_chunk_rows: int | None = None,
         sparse_video_budget: float | None = None,
         sparse_video_budget_fixed: bool = False,
+        profile_transformer: bool = False,
         print_tensor_stats: bool = False,
         print_block_progress: bool = True,
         print_memory_stats: bool = False,
