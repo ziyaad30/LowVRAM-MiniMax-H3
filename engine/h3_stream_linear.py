@@ -70,10 +70,11 @@ Q2K_BLOCK_BYTES = 84
 Q3K_BLOCK_ELEMENTS = 256
 Q3K_BLOCK_BYTES = 110
 
-# Measured on the GTX 1650:
-# 2048 was fastest in both streamed linear and transformer
-# block tests. Eight-block propagation also remained stable.
-CUDA_MIN_ROW_TILE = 128
+# GTX 1650 Q4_K FC1 benchmark (256 tokens):
+# row tiles 128/256/512/1024 took 0.4434/0.2524/0.1479/0.1048 s.
+# 1024 is 4.23x faster than 128 with ~103 MB peak CUDA allocation.
+# Use 1024 as the minimum CUDA tile; CPU streaming keeps its requested tile.
+CUDA_MIN_ROW_TILE = 1024
 
 # Set to 1 only when diagnosing a suspect/corrupt checkpoint. The normal
 # inference path validates block outputs instead of synchronizing once per
