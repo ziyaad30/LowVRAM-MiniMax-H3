@@ -84,6 +84,7 @@ class H3Pipeline:
         sparse_video_budget: float | None = None,
         sparse_video_budget_fixed: bool = False,
         profile_transformer: bool = False,
+        cuda_row_tile: int = 256,
         lora_path: str | Path | None = None,
         lora_strength: float = 1.0,
         mystic_lora_path: str | Path | None = None,
@@ -252,6 +253,7 @@ class H3Pipeline:
                 sparse_video_budget=sparse_video_budget,
                 sparse_video_budget_fixed=sparse_video_budget_fixed,
                 profile_transformer=profile_transformer,
+                cuda_row_tile=cuda_row_tile,
                 lora=lora,
                 progress_callback=report_progress,
             )
