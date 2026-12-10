@@ -144,3 +144,14 @@ Separate **proposed**, **running**, **completed**, **failed**, and **not tested*
 - Status: FAILED on GTX 1650; slower than FP32 and transformer block output raised `FloatingPointError: ... NaN or Inf` during the first step.
 - Action: reverted the FP16 projection-matmul implementation and restored the FP32 baseline.
 - Do not repeat this FP16 path. No remaining generation steps are needed for this experiment.
+
+
+## Next isolated experiment: Q4_K FC1 row-tile sizing
+
+- Status: **PUSHED — awaiting user run; not yet tested**.
+- Script: `projection_tile_bench.py`.
+- Uses the real `blocks.0.mlp.fc1.weight` Q4_K tensor and identical FP32 activations for each candidate.
+- Compares CUDA row tiles 128, 256, 512, and 1024; reports wall time, decode time, matmul time, peak CUDA allocation, and max output difference against tile 128.
+- Default workload: 256 activation tokens, one warmup plus two measured repetitions per tile.
+- This is a short projection-only benchmark; it does not load the text encoder, run the transformer, decode video/audio, or write intermediate files.
+- Purpose: establish the best GTX 1650-safe tile size before implementing a fused Q4_K decode+matmul kernel. No full video rerun is requested.
