@@ -6,6 +6,7 @@ Open: http://127.0.0.1:7869
 from __future__ import annotations
 
 import io
+import ctypes
 import logging
 import math
 import threading
@@ -146,7 +147,7 @@ footer{text-align:center;color:#5e6879;font-size:9px;padding:23px 0 0;letter-spa
 <header>
   <div class="logo">H3</div>
   <div class="brand">H3 STUDIO <small>LOW-VRAM VIDEO GENERATION</small></div>
-  <div class="header-right"><span class="mode-pill">REF2VA · IMAGE REFERENCE</span></div>
+  <div class="header-right"><div class="resource-chip"><span>SYSTEM RAM</span><strong id="ramUsage">— / — GB</strong></div><div class="resource-chip"><span>GPU VRAM</span><strong id="vramUsage">— / — GB</strong></div><span class="gpu-chip" id="gpuName">Checking GPU…</span><span class="backend-chip">KITCHEN INT8 · 64Q × 32KV</span><span class="mode-pill">REF2VA · IMAGE REFERENCE</span></div>
 </header>
 <main>
   <section class="column">
@@ -154,17 +155,17 @@ footer{text-align:center;color:#5e6879;font-size:9px;padding:23px 0 0;letter-spa
       <div class="panel-head"><div><div class="kicker">CREATE</div><h1>Generation setup</h1></div><span class="mode-pill" id="job-pill">READY</span></div>
       <div class="image-zone">
         <div class="image-head"><strong>REFERENCE IMAGES · 1–9</strong><span class="subtle" id="image-count">0 / 9 images</span></div>
-        <label for="images">ADD REFERENCE IMAGES</label><input id="images" type="file" accept="image/*" multiple>
+        <label for="images">REFERENCE IMAGES</label><input id="images" type="file" accept="image/*" multiple>
         <div id="previews"></div>
         <div class="field-note">Images retain their aspect ratios. The same prepared RGB pixels feed Qwen vision and the H3 video VAE.</div>
       </div>
       <div class="fixed-note"><b>REF2VA image-reference generation.</b> This is separate from FL2VA first-frame I2V.</div>
-      <label for="prompt">VIDEO GENERATION PROMPT</label><textarea id="prompt" placeholder="Describe the video you want to generate…"></textarea>
+      <label for="prompt">PROMPT</label><textarea id="prompt" placeholder="Describe the video you want to generate…"></textarea>
       <div class="grid">
         <div><label for="width">WIDTH</label><input id="width" type="number" value="256" min="32" step="32"></div>
         <div><label for="height">HEIGHT</label><input id="height" type="number" value="480" min="32" step="32"></div>
         <div><label for="frames">FRAMES</label><input id="frames" type="number" value="5" min="5" step="17"></div>
-        <div><label for="fps">FPS</label><input id="fps" type="number" value="24" min="1" step="1"></div>
+        <div><label for="fps">FRAME RATE</label><input id="fps" type="number" value="24" min="1" step="1"></div>
         <div><label for="steps">STEPS</label><input id="steps" type="number" value="4" min="1" step="1"></div>
         <div><label for="seed">SEED</label><input id="seed" type="number" value="42" min="0" step="1"></div>
       </div>
@@ -181,7 +182,7 @@ footer{text-align:center;color:#5e6879;font-size:9px;padding:23px 0 0;letter-spa
           <div class="lora-strength"><label for="mystic_lora_strength">MYSTIC STRENGTH</label><input id="mystic_lora_strength" type="number" value="1.0" min="0" max="4" step="0.05"></div>
         </div>
       </div>
-      <div class="actions"><button class="generate" id="run">GENERATE WITH REF2VA</button><button class="cancel" id="cancel" disabled>CANCEL</button></div>
+      <div class="actions"><button class="generate" id="run">GENERATE VIDEO + AUDIO</button><button class="cancel" id="cancel" disabled>CANCEL</button></div>
     </div>
   </section>
   <section class="column">
@@ -192,8 +193,10 @@ footer{text-align:center;color:#5e6879;font-size:9px;padding:23px 0 0;letter-spa
       <pre class="report" id="report">Select reference images and enter a generation prompt.</pre>
     </div>
     <div class="panel">
-      <div class="result-head"><div><div class="kicker">OUTPUT</div><h2>Generated video + audio</h2></div></div>
-      <div class="preview" id="media"><div class="empty-preview"><div class="empty-icon">▶</div><b>Your result will appear here</b><span>Video and synchronized audio are generated together.</span></div></div>
+      <div class="result-head"><div><div class="kicker">OUTPUT</div><h2>Generated video</h2></div><a class="download" id="videoDownload" href="#" hidden>DOWNLOAD MP4 ↗</a></div>
+      <div class="preview"><div class="empty-preview" id="emptyPreview"><div class="empty-icon">▶</div><b>Your result will appear here</b><span>Video and synchronized audio are generated together.</span></div><video id="resultVideo" controls playsinline hidden></video></div>
+      <div class="result-head" style="margin-top:16px"><h2 style="font-size:12px">Generated audio</h2><a class="download" id="audioDownload" href="#" hidden>DOWNLOAD WAV ↗</a></div>
+      <audio id="resultAudio" controls hidden></audio>
       <pre class="report" id="result" hidden></pre>
     </div>
   </section>
@@ -206,6 +209,8 @@ let selected=[],polling=false,lastStarted=0,thumbUrls=[];
 function persist(){for(const id of ['prompt','width','height','frames','fps','steps','seed','turbo_lora_path','turbo_lora_strength','mystic_lora_path','mystic_lora_strength'])localStorage.setItem('ref2va.'+id,$(id).value)}
 function restore(){for(const id of ['prompt','width','height','frames','fps','steps','seed','turbo_lora_path','turbo_lora_strength','mystic_lora_path','mystic_lora_strength']){const v=localStorage.getItem('ref2va.'+id);if(v!==null)$(id).value=v}}
 restore();
+async function refreshRuntime(){try{const r=await fetch('/api/runtime',{cache:'no-store'}),m=await r.json();const gb=v=>v==null?'—':v.toFixed(1);$('ramUsage').textContent=gb(m.ram_used_gb)+' / '+gb(m.ram_total_gb)+' GB';$('vramUsage').textContent=gb(m.vram_used_gb)+' / '+gb(m.vram_total_gb)+' GB';$('gpuName').textContent=m.gpu||'CUDA unavailable'}catch(e){$('gpuName').textContent='Runtime metrics unavailable'}}
+refreshRuntime();setInterval(refreshRuntime,2000);
 for(const id of ['prompt','width','height','frames','fps','steps','seed','turbo_lora_path','turbo_lora_strength','mystic_lora_path','mystic_lora_strength'])$(id).addEventListener('change',persist);
 function renderImages(){
  thumbUrls.forEach(url=>URL.revokeObjectURL(url));thumbUrls=[];
@@ -245,7 +250,7 @@ async function refresh(){
   $('progress').style.width=p+'%';$('blocks').textContent=done+' / '+total;$('percent').textContent=Math.round(p)+'%';
   if(s.status==='running'||s.status==='cancelling'){setRunning(true);setTimeout(refresh,650);return}
   setRunning(false);
-  if(s.result){$('report').textContent=JSON.stringify(s.result,null,2);$('media').innerHTML='<video controls src="/api/video"></video><audio controls src="/api/audio"></audio>'}
+  if(s.result){$('report').textContent=JSON.stringify(s.result,null,2);$('emptyPreview').hidden=true;$('resultVideo').hidden=false;$('resultVideo').src='/api/video';$('resultAudio').hidden=false;$('resultAudio').src='/api/audio';$('videoDownload').href='/api/video';$('videoDownload').hidden=false;$('audioDownload').href='/api/audio';$('audioDownload').hidden=false}
   else if(s.error){$('report').textContent=JSON.stringify({status:'FAILED',error:s.error},null,2)}
   if(s.status==='completed')$('stage').textContent='Generation complete';
   if(s.status==='cancelled')$('stage').textContent='Generation cancelled';
@@ -367,6 +372,40 @@ def _run_generation(args: dict) -> None:
 @app.get("/")
 def index():
     return render_template_string(PAGE)
+
+
+@app.get("/api/runtime")
+def runtime():
+    import torch
+    available = torch.cuda.is_available()
+    ram_used_gb = ram_total_gb = None
+    try:
+        class MEMORYSTATUSEX(ctypes.Structure):
+            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                        ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                        ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                        ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                        ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+        mem = MEMORYSTATUSEX()
+        mem.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(mem)):
+            ram_total_gb = mem.ullTotalPhys / (1024 ** 3)
+            ram_used_gb = (mem.ullTotalPhys - mem.ullAvailPhys) / (1024 ** 3)
+    except Exception:
+        pass
+    vram_used_gb = vram_total_gb = None
+    if available:
+        try:
+            free_bytes, total_bytes = torch.cuda.mem_get_info(0)
+            vram_total_gb = total_bytes / (1024 ** 3)
+            vram_used_gb = (total_bytes - free_bytes) / (1024 ** 3)
+        except Exception:
+            pass
+    return jsonify({"cuda": available, "ram_used_gb": ram_used_gb, "ram_total_gb": ram_total_gb,
+                    "vram_used_gb": vram_used_gb, "vram_total_gb": vram_total_gb,
+                    "gpu": torch.cuda.get_device_name(0) if available else None,
+                    "capability": list(torch.cuda.get_device_capability(0)) if available else None,
+                    "attention_backend": "Kitchen INT8 sparse 64Q x 32KV", "video_attention_budget": 0.30})
 
 
 @app.get("/api/state")
