@@ -301,6 +301,7 @@ def _run_test(prompt: str, width: int, height: int, frames: int, steps: int, see
             mystic_lora_strength=mystic_lora_strength,
             sparse_video_budget=sparse_video_budget,
             sparse_video_budget_fixed=False,
+            profile_transformer=True,
             use_triton_attention=False,
             trim_working_set=True,
             trim_interval_blocks=10,
