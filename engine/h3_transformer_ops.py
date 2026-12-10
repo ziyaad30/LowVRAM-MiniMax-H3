@@ -1091,6 +1091,11 @@ class H3TransformerBlock(torch.nn.Module):
 
         del attention_output
 
+        if self.profile_timing:
+            torch.cuda.synchronize()
+            self.profile_totals["attention"] += time.perf_counter() - attention_clock
+            mlp_clock = time.perf_counter()
+
         if self.print_residual_diagnostics:
             _print_residual_modality_stats(
                 f"{self.block_index + 1} after_attention_residual",
