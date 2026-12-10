@@ -11,7 +11,7 @@ import torch
 
 from .h3_engine import (
     NUM_BLOCKS,
-    CUDA_ROW_TILE,
+    DEFAULT_CUDA_ROW_TILE,
     CPU_ROW_TILE,
     TOKEN_TILE,
     QUERY_CHUNK,
@@ -111,6 +111,7 @@ class StandaloneH3Model:
         sparse_video_budget: float | None = None,
         sparse_video_budget_fixed: bool = False,
         profile_transformer: bool = False,
+        cuda_row_tile: int = DEFAULT_CUDA_ROW_TILE,
         lora=None,
         progress_callback: Callable[[int, int], None] | None = None,
     ) -> dict:
@@ -185,6 +186,7 @@ class StandaloneH3Model:
                 sparse_video_budget=sparse_video_budget,
                 sparse_video_budget_fixed=sparse_video_budget_fixed,
                 profile_transformer=profile_transformer,
+                cuda_row_tile=cuda_row_tile,
                 lora=lora,
                 print_block_progress=True,
                 print_memory_stats=False,
