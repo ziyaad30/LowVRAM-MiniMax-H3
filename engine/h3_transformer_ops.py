@@ -1212,6 +1212,9 @@ class H3TransformerBlock(torch.nn.Module):
                     token_tags,
                 )
             check_finite("Transformer block output", output)
+            if self.profile_timing:
+                torch.cuda.synchronize()
+                self.profile_totals["mlp"] += time.perf_counter() - mlp_clock
             return output.to(original_device)
 
         # ----------------------------------------------------
