@@ -795,6 +795,8 @@ class H3TransformerBlock(torch.nn.Module):
         for stage in ("read", "decode", "matmul"):
             key = f"{name}_{stage}"
             self.profile_totals[key] = self.profile_totals.get(key, 0.0) + float(stages.get(stage, 0.0))
+        # Keep the actual activation length visible to the benchmark workflow.
+        self.profile_totals[f"{name}_tokens"] = int(inputs.shape[0])
         return result
 
     def _load_vector(self, tensor_name):
