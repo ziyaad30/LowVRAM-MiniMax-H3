@@ -554,8 +554,12 @@ class H3InferenceEngine:
             sparse_video_budget = float(sparse_video_budget)
         self.sparse_video_budget = sparse_video_budget
         self.sparse_video_budget_fixed = bool(sparse_video_budget_fixed)
+        self.profile_transformer = bool(profile_transformer)
+        self.profile_totals = {"block_stage": 0.0, "lora_load": 0.0, "block_forward": 0.0, "block_offload": 0.0}
         for block in self.transformer_blocks:
             block.use_triton_attention = self.use_triton_attention
+            block.profile_timing = self.profile_transformer
+            block.profile_totals = {"attention": 0.0, "mlp": 0.0}
         self.seed = int(seed)
         self.lora = lora
         self.trim_working_set = bool(trim_working_set)
