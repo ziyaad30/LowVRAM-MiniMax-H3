@@ -88,7 +88,7 @@ video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:1
  <p class="sub" style="margin:15px 0 7px">PROMPT</p>
  <textarea id="prompt">A cinematic close-up of a musician playing piano in a warmly lit room, natural performance and synchronized sound.</textarea>
  <div class="actions">
-  <button id="run">RUN Q4_K 1-STEP TEST</button>
+  <button id="run">RUN Q4_K TEST</button>
   <button class="cancel" id="cancel" disabled>CANCEL</button>
  </div>
 </section>
@@ -132,7 +132,7 @@ async function refresh(){
 $('run').onclick=async()=>{
  $('report').textContent='Starting Q4_K test…';$('video').hidden=true;$('video').removeAttribute('src');$('video').load();
  try{
-  const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:$('prompt').value})});
+  const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:$('prompt').value,frames,steps})});
   const d=await r.json();if(!r.ok)throw Error(d.error||'Could not start test');
   await refresh();if(!poll)poll=setInterval(refresh,1000);
  }catch(e){$('report').textContent='FAILED\n'+e.message;}
@@ -142,7 +142,7 @@ refresh();setInterval(()=>{if(!poll)refresh();},3000);
 </script></body></html>"""
 
 
-def _run_test(prompt: str) -> None:
+def _run_test(prompt: str, frames: int, steps: int) -> None:
     global _active_pipeline
     started = time.perf_counter()
     pipeline = None
@@ -217,9 +217,9 @@ def _run_test(prompt: str) -> None:
                 "mode": "FL2VA",
                 "width": TEST_WIDTH,
                 "height": TEST_HEIGHT,
-                "frames": TEST_FRAMES,
+                "frames": frames,
                 "fps": TEST_FPS,
-                "steps": TEST_STEPS,
+                "steps": steps,
                 "sampler": TEST_SAMPLER,
                 "seed": TEST_SEED,
             },
@@ -288,7 +288,7 @@ def run_test():
         )
     threading.Thread(
         target=_run_test,
-        args=(prompt,),
+        args=(prompt, frames, steps),
         daemon=True,
         name="h3-q4k-sampler-test",
     ).start()
