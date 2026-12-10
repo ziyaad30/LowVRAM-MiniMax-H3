@@ -19,7 +19,6 @@ from flask import Flask, jsonify, render_template_string, request, send_file
 
 from management.settings import SETTINGS
 from engine.pipeline import H3Pipeline
-import engine.h3_stream_linear as h3_stream_linear
 from engine.h3_engine import CUDA_ROW_TILE_OPTIONS, DEFAULT_CUDA_ROW_TILE
 from engine.h3_sparse_native.attention import smoke_test
 
@@ -208,8 +207,6 @@ def _run_test(prompt: str, seed: int, budget: float, cuda_row_tile: int,
               turbo_path: str, turbo_strength: float,
               mystic_path: str, mystic_strength: float) -> None:
     global _active_pipeline
-    # Experimental optimization is isolated to this diagnostic app.
-    h3_stream_linear.USE_TRITON_Q4K_FUSED = True
     started = time.perf_counter()
     pipeline = None
     actual_seed = secrets.randbelow(2**32) if seed == -1 else seed
@@ -224,8 +221,6 @@ def _run_test(prompt: str, seed: int, budget: float, cuda_row_tile: int,
             _state.update(stage=str(value), elapsed_seconds=time.perf_counter() - started)
 
     try:
-        parity = h3_stream_linear.test_q4k_fused_gemm()
-        print(f"[H3 FUSED Q4_K] parity=PASS scaled_max_error={parity['scaled_max_error']:.3e}", flush=True)
         pipeline = H3Pipeline(
             model_path=Q4_MODEL_PATH,
             qwen_path=SETTINGS.qwen_model_path,
