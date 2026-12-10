@@ -249,14 +249,17 @@ def api_run():
     prompt = str(data.get("prompt", "")).strip()
     if not prompt:
         return jsonify({"error": "Enter a prompt."}), 400
+    raw_seed = data.get("seed", 42)
     try:
-        seed = int(data.get("seed", 42))
+        seed = int(raw_seed)
+        if isinstance(raw_seed, bool) or float(raw_seed) != seed:
+            raise ValueError("Seed must be a whole number.")
         budget = float(data.get("budget", 0.15))
         turbo_strength = float(data.get("turboStrength", 1.0))
         mystic_strength = float(data.get("mysticStrength", 0.9))
     except (TypeError, ValueError, OverflowError):
-        return jsonify({"error": "Seed, attention budget and LoRA strengths must be numeric."}), 400
-    if seed < -1 or isinstance(data.get("seed", 42), bool):
+        return jsonify({"error": "Seed, attention budget and LoRA strengths must be valid numbers; seed must be a whole number."}), 400
+    if seed < -1:
         return jsonify({"error": "Seed must be -1 or a non-negative whole number."}), 400
     if budget not in BUDGETS:
         return jsonify({"error": "Unsupported fixed sparse-attention budget."}), 400
