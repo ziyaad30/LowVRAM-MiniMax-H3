@@ -190,7 +190,7 @@ $('run').onclick=async()=>{
  try{const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:$('prompt').value,seed,budget,turboPath,turboStrength,mysticPath,mysticStrength})});const d=await r.json();if(!r.ok)throw Error(d.error||'Could not start test');await refresh();if(!poll)poll=setInterval(refresh,1000);}catch(e){$('stage').textContent='FAILED · '+e.message;}
 };
 $('cancel').onclick=async()=>{try{await fetch('/api/cancel',{method:'POST'});await refresh();}catch(e){}};
-$('copyProfile').onclick=async()=>{const value=$('profileSummary').textContent;if(value&&value!=='Profile appears here after each step.'){try{await navigator.clipboard.writeText(value);$('copyProfile').textContent='COPIED';setTimeout(()=>$('copyProfile').textContent='COPY PROFILE',1200);}catch(e){$('stage').textContent='Clipboard unavailable: '+e.message;}}};
+$('copyProfile').onclick=async()=>{const value=[$('profileSummary').textContent,$('profileDetailSummary').textContent].filter(v=>v&&!v.startsWith('Profile appears')&&!v.startsWith('Projection timings appear')).join('\n\n');if(value){try{await navigator.clipboard.writeText(value);$('copyProfile').textContent='COPIED';setTimeout(()=>$('copyProfile').textContent='COPY PROFILE',1200);}catch(e){$('stage').textContent='Clipboard unavailable: '+e.message;}}};
 refresh();
 </script></body></html>""".replace("__VIDEO_VAE__", str(SETTINGS.video_vae_path)).replace("__AUDIO_VAE__", str(SETTINGS.audio_vae_path)).replace("__MODEL__", str(Q4_MODEL_PATH))
 
