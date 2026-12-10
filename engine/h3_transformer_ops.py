@@ -689,7 +689,6 @@ class H3TransformerBlock(torch.nn.Module):
         self.print_internal_diagnostics = False
         self.use_triton_attention = False
         self.profile_timing = False
-        self.projection_matmul_dtype = torch.float32
         self.profile_totals = {"attention": 0.0, "mlp": 0.0, "qkv_proj": 0.0, "out_proj": 0.0, "fc1_proj": 0.0, "fc2_proj": 0.0}
 
         # TiledGGUFLinear expects a string for its device argument.
@@ -725,8 +724,6 @@ class H3TransformerBlock(torch.nn.Module):
         self.fc2 = self._linear(
             prefix + "mlp.fc2.weight"
         )
-        for projection in (self.qkv_proj, self.out_proj, self.fc1, self.fc2):
-            projection.matmul_dtype = self.projection_matmul_dtype
 
         # The norm vectors are small and remain resident.
         self.register_buffer(
