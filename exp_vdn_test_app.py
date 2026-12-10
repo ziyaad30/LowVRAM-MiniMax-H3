@@ -28,7 +28,7 @@ if WINDOW_RADIUS < 0 or EXPERIMENT_STEPS < 1:
     raise ValueError("Window radius must be non-negative and steps must be positive.")
 test_app.STEPS = EXPERIMENT_STEPS
 
-# H3 video patch tokens: VAE spatial compression 8x, followed by 2x2 patches.
+# H3 video patch tokens: 4x4 patches over the VAE latent grid (32px per input pixel-grid step).
 # The test app's fixed canvas is read from its own constants, not duplicated.
 if test_app.WIDTH % 16 or test_app.HEIGHT % 16:
     raise RuntimeError("Experimental frame routing requires dimensions divisible by 16.")
@@ -39,7 +39,7 @@ _worker_context = threading.local()
 def _tokens_per_frame(width, height):
     if width % 32 or height % 32:
         raise ValueError("Width and height must be multiples of 32.")
-    return (width // 16) * (height // 16)
+    return (width // 32) * (height // 32)
 
 
 def _experimental_attention(q, k, v, *, video_start, video_budget):
