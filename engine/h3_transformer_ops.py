@@ -779,20 +779,22 @@ class H3TransformerBlock(torch.nn.Module):
         )
 
     def _profiled_linear(self, name, layer, inputs):
-        """Run one streamed projection with isolated timing when profiling."""
+        """Run a streamed projection and split tile read/decode/matmul timings."""
         if not self.profile_timing:
             return layer(inputs)
 
         if self.device.type == "cuda":
             torch.cuda.synchronize(self.device)
+        layer.profile_tile_stages = True
         started = time.perf_counter()
         result = layer(inputs)
         if self.device.type == "cuda":
             torch.cuda.synchronize(self.device)
-        self.profile_totals[name] = (
-            self.profile_totals.get(name, 0.0)
-            + time.perf_counter() - started
-        )
+        self.profile_totals[name] = self.profile_totals.get(name, 0.0) + time.perf_counter() - started
+        stages = getattr(layer, "last_tile_profile", {})
+        for stage in ("read", "decode", "matmul"):
+            key = f"{name}_{stage}"
+            self.profile_totals[key] = self.profile_totals.get(key, 0.0) + float(stages.get(stage, 0.0))
         return result
 
     def _load_vector(self, tensor_name):
