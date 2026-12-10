@@ -527,6 +527,7 @@ class H3InferenceEngine:
         use_triton_attention: bool = False,
         mlp_chunk_rows: int | None = None,
         sparse_video_budget: float | None = None,
+        sparse_video_budget_fixed: bool = False,
         print_tensor_stats: bool = False,
         print_block_progress: bool = True,
         print_memory_stats: bool = False,
@@ -551,6 +552,7 @@ class H3InferenceEngine:
                 raise ValueError("Sparse video-attention budget must be between 0.05 and 1.0.")
             sparse_video_budget = float(sparse_video_budget)
         self.sparse_video_budget = sparse_video_budget
+        self.sparse_video_budget_fixed = bool(sparse_video_budget_fixed)
         for block in self.transformer_blocks:
             block.use_triton_attention = self.use_triton_attention
         self.seed = int(seed)
@@ -896,8 +898,9 @@ class H3InferenceEngine:
                     sparse_video_start=self.layout["video_start"] if self.sparse_video_budget is not None else None,
                     sparse_video_budget=(
                         (
-                            self.sparse_video_budget if total_steps <= 1 else
-                            max(self.sparse_video_budget, 0.6833 + (self.sparse_video_budget - 0.6833) * min(
+                            self.sparse_video_budget
+                            if self.sparse_video_budget_fixed or total_steps <= 1
+                            else max(self.sparse_video_budget, 0.6833 + (self.sparse_video_budget - 0.6833) * min(
                                 1.0, (step_index - 1) / max(1, min(8, total_steps) - 1)
                             ))
                         ) if self.sparse_video_budget is not None else None
