@@ -1,7 +1,7 @@
 """Dedicated one-step Q4_K FL2VA sampler test.
 
 Run: python debug_q4k_sampler_app.py
-Test: Q4_K, Euler, 480x480, 22 frames, 1 step, seed 42.
+Test: Q4_K, Euler, 480x480, 39 frames, 1 step, seed 42.
 Uses the existing H3Pipeline; no alternate engine or test/report files.
 """
 from __future__ import annotations
@@ -22,7 +22,7 @@ Q4_MODEL_PATH = SETTINGS.model_path.with_name(
 )
 TEST_WIDTH = 480
 TEST_HEIGHT = 480
-TEST_FRAMES = 22
+TEST_FRAMES = 39
 TEST_FPS = 24
 TEST_STEPS = 1
 TEST_SEED = 42
@@ -80,7 +80,7 @@ video{width:100%;max-height:440px;background:#000;border-radius:9px;margin-top:1
  <div class="grid">
   <div class="metric"><span>MODEL</span><b>Q4_K</b></div>
   <div class="metric"><span>RESOLUTION</span><b>480 × 480</b></div>
-  <div class="metric"><span>FRAMES</span><b>22</b></div>
+  <div class="metric"><span>FRAMES</span><b>39 · 1.63 sec</b></div>
   <div class="metric"><span>STEPS</span><b>1 · Euler</b></div>
   <div class="metric"><span>SEED</span><b>42</b></div>
   <div class="metric"><span>ATTENTION</span><b>30% sparse</b></div>
