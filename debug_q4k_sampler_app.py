@@ -121,7 +121,7 @@ function render(s){
  if(s.error){$('report').textContent='FAILED\n'+s.error;}
  if(s.result){
   $('report').textContent=JSON.stringify(s.result,null,2);
-  $('video').src='/api/video';$('video').hidden=false;
+  if($('video').hidden){$('video').src='/api/video?run='+Date.now();$('video').hidden=false;}
  }
 }
 async function refresh(){
@@ -130,7 +130,7 @@ async function refresh(){
  }catch(e){$('stage').textContent='Status connection lost: '+e.message;}
 }
 $('run').onclick=async()=>{
- $('report').textContent='Starting Q4_K test…';$('video').hidden=true;
+ $('report').textContent='Starting Q4_K test…';$('video').hidden=true;$('video').removeAttribute('src');$('video').load();
  try{
   const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:$('prompt').value})});
   const d=await r.json();if(!r.ok)throw Error(d.error||'Could not start test');
