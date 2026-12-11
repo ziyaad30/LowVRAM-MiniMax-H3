@@ -16,6 +16,7 @@ from engine.h3_sparse_native import int8_attention as native
 
 # Increase only after exact-route parity and on-device timing are verified.
 ROUTE_QUERY_CHUNK = int(os.environ.get("H3_ROUTE_QUERY_CHUNK", "64"))
+_ROUTE_RUNTIME_REPORTED = False
 
 
 def build_frame_aware_route(
@@ -197,6 +198,14 @@ def sparse_video_attention(
     qh = q.permute(1, 0, 2).unsqueeze(0).contiguous()
     kh = k.permute(1, 0, 2).unsqueeze(0).contiguous()
     vh = v.permute(1, 0, 2).unsqueeze(0).contiguous()
+    global _ROUTE_RUNTIME_REPORTED
+    if not _ROUTE_RUNTIME_REPORTED:
+        print(
+            f"[H3 ROUTE] frame-aware sparse router ACTIVE; "
+            f"query_chunk={ROUTE_QUERY_CHUNK}; q_shape={tuple(qh.shape)}",
+            flush=True,
+        )
+        _ROUTE_RUNTIME_REPORTED = True
     route = build_frame_aware_route(
         qh, kh, video_start=video_start, tokens_per_frame=tokens_per_frame,
         video_budget=video_budget, window_radius=window_radius,
