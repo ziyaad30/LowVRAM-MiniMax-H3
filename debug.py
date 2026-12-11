@@ -7,6 +7,7 @@ generation, sparse-attention tests, or file writes.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -54,8 +55,18 @@ def expected_inventory() -> dict[str, tuple[int, int]]:
     return expected
 
 
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as file:
+        for chunk in iter(lambda: file.read(8 * 1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def run_mystic_v5_audit() -> None:
     checkpoint = find_checkpoint()
+    checkpoint_sha256 = sha256_file(checkpoint)
+    fl2va_hash_match = checkpoint_sha256.lower() == OFFICIAL_MYSTIC_FL2VA_V5_SHA256
     expected = expected_inventory()
 
     with safe_open(str(checkpoint), framework="pt", device="cpu") as handle:
@@ -101,6 +112,9 @@ def run_mystic_v5_audit() -> None:
         "status": "PASS_SCHEMA" if inventory_ok else "MISMATCH",
         "test": "MysticXXX_MMH3-V5 read-only LoRA audit",
         "file": checkpoint.name,
+        "sha256": checkpoint_sha256,
+        "official_fl2va_sha256_match": fl2va_hash_match,
+        "variant_identification": "FL2VA (exact official SHA256 match)" if fl2va_hash_match else "Unconfirmed (SHA256 does not match the official FL2VA file)",
         "size_gib": round(checkpoint.stat().st_size / (1024 ** 3), 3),
         "tensor_count": len(actual),
         "expected_tensor_count": len(expected),
