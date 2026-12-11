@@ -43,7 +43,7 @@ def sparse_video_attention(q,k,v,*,video_start,video_budget):
     vh=v.permute(1,0,2).unsqueeze(0).contiguous()
     carrier=native.prequantize_int8_attention(qh,kh,vh,cta_k=64)
     route=_route(qh,kh,int(video_start),float(video_budget))
-    out=native.block_sparse_int8_attention_from_prequantized(carrier,route,output_layout=native.OUTPUT_NHD,validate_geometry=False)[0]
+    out=native.block_sparse_int8_attention_from_prequantized(carrier,route,output_layout=native.OUTPUT_NHD,validate_geometry=True)[0]
     out=out.permute(1,0,2).to(q.dtype).contiguous()
     if out.shape!=q.shape or not bool(torch.isfinite(out).all().item()):raise RuntimeError("Sparse Kitchen returned invalid output.")
     return out
