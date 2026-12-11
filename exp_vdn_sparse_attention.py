@@ -281,7 +281,7 @@ def sparse_video_attention(
     )
     carrier = native.prequantize_int8_attention(qh, kh, vh, cta_k=64)
     out = native.block_sparse_int8_attention_from_prequantized(
-        carrier, route, output_layout=native.OUTPUT_NHD, validate_geometry=False
+        carrier, route, output_layout=native.OUTPUT_NHD, validate_geometry=True
     )[0]
     out = out.permute(1, 0, 2).to(q.dtype).contiguous()
     if out.shape != q.shape or not bool(torch.isfinite(out).all().item()):
@@ -318,7 +318,7 @@ def smoke_test(tokens_per_frame: int, frames: int = 4, budget: float = 0.5, wind
         raise RuntimeError("Experimental route key indices are not strictly increasing.")
     out = native.block_sparse_int8_attention_from_prequantized(
         native.prequantize_int8_attention(q, k, v, cta_k=64),
-        route, output_layout=native.OUTPUT_NHD, validate_geometry=False,
+        route, output_layout=native.OUTPUT_NHD, validate_geometry=True,
     )
     torch.cuda.synchronize()
     if not bool(torch.isfinite(out).all().item()):
