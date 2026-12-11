@@ -283,7 +283,7 @@ A simple analogy: previously, each frame effectively searched the whole crowd; n
 
 - The budget sweep established that native attention time falls with selected key-tile count. Next investigate whether GTX 1650's current 64Q x 32KV fine-route kernel is the fastest available geometry.
 - Extended the same root debug.py to benchmark the current 64Q x 32KV route against carrier-compatible 64Q x 64KV and 128Q x 64KV geometries, using synthetic Q/K/V and 225 tokens/frame at 15% budget.
-- 32KV route entries are unioned in pairs to form 64KV entries; this preserves selected keys but may add keys. 128Q routes union adjacent 64Q query rows. Candidate geometries run only if the native device self-test passes.
+- 32KV route entries are unioned in pairs to form 64KV entries; this preserves selected keys but may add keys. 128Q routes union adjacent 64Q query rows. Candidate geometries are attempted directly through the native wrapper with optional device self-test validation bypassed; unsupported native geometries are recorded as per-candidate failures.
 - Diagnostic only: no production router, attention geometry, UI, or budget changes. A coarser geometry may reduce loop overhead but increase attended keys.
 - The user's actual 15% video test remains important for quality validation; synthetic timing cannot establish a safe default.
 
