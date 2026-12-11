@@ -16,6 +16,8 @@ import time
 
 from pathlib import Path
 
+import torch
+
 
 # ----------------------------- CONFIG ---------------------------------
 # "mystic_v5_audit" inspects the local checkpoint without loading CUDA/model weights.
