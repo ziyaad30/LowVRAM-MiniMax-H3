@@ -1,7 +1,7 @@
 # MiniMax-H3 Studio — Working Notes
 
 **Repository:** `ziyaad30/LowVRAM-MiniMax-H3`  
-**Active branch:** `experiment/vdn-inspired-attention`  
+**Active branch:** `experiment/exact-chunked-routing`  
 **Last updated:** 2026-12-11  
 **Purpose:** Persistent handover notes. Read this before changing code or asking the user to repeat project context.
 
@@ -190,3 +190,16 @@ Use this checklist:
 - [ ] State clearly what was verified and what still requires the user's runtime test.
 
 **Current status note:** This document records repository state and user-provided test evidence. It is not a claim that every current feature has just been re-run on the user's PC.
+
+
+## 11. Current routing-scaling diagnosis and pushed experiment (2026-12-11)
+
+- The user's runtime log `[H3 ROUTE] frame-aware sparse router ACTIVE` comes from `exp_vdn_sparse_attention.py`.
+- The active `proto_beta_app.py` imports that function and monkey-patches `engine.h3_sparse_native.attention.sparse_video_attention` in-process. The normal call in `engine/h3_transformer_ops.py` therefore reaches the experimental implementation at runtime. Do not mistake the static import in the transformer file for proof that the baseline router is running.
+- The previous frame-aware router pooled Q/K into 64-token and 32-token tiles, then computed every video-query-tile × every video-key-tile similarity before top-k. `query_chunk=64` limited temporary score memory but did not reduce the all-pairs computation. This routing score calculation ran again for every transformer block and denoising step.
+- Pushed experimental change in `exp_vdn_sparse_attention.py` on `experiment/exact-chunked-routing`: replace all-video-key top-k scoring with a bounded frame-candidate search. It scores each video query tile against at most 16 evenly spaced frame representatives, selects up to 8 global candidate frames per query, and adds the key tiles overlapping those frames. The existing local temporal window and first/last-frame anchors remain mandatory. The native INT8 sparse attention kernel and packed route format are unchanged.
+- The existing `video_budget` still influences how many global frames are selected, but the global selection is capped at 8 frames. This is an intentional experimental trade-off; do not describe it as exact equivalence to the previous pooled all-key top-k router. Visual/audio quality must be checked by the user.
+- **Important remaining limitation:** the current native `BlockSparseRoute` representation and cached mandatory geometry still allocate dense query-by-key-shaped route/mask tensors. This change removes the all-pairs QK similarity matrix; it does not yet remove every O(query_tiles × key_tiles) route-construction allocation. If generation time barely changes, inspect/replace that route representation next rather than repeating chunk-size tests.
+- Runtime diagnostic now reports `global_frame_candidates=16` and `max_selected_global_frames=8`; the old `query_chunk` argument is retained only for call-site compatibility and no longer controls routing.
+- Do not claim this has been GPU/runtime tested. The user must run the existing experimental launcher with the same prompt/settings and report elapsed time plus visual/audio quality, ideally comparing the same frame count and settings against the previous baseline.
+- Latest pushed code commits: `eaf55c0` (bounded candidate routing) and `f7687ef` (diagnostic clarification). Notes update follows separately.
