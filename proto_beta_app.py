@@ -45,7 +45,7 @@ def _tokens_per_frame(width, height):
 def _experimental_attention(q, k, v, *, video_start, video_budget):
     tpf = getattr(_worker_context, "tokens_per_frame", TOKENS_PER_FRAME)
     return sparse_video_attention(q, k, v, video_start=video_start,
-        video_budget=video_budget, tokens_per_frame=tpf, window_radius=WINDOW_RADIUS)
+                                  video_budget=video_budget, tokens_per_frame=tpf, window_radius=WINDOW_RADIUS)
 
 
 def _experimental_smoke_test():
@@ -72,10 +72,12 @@ def _run_test_with_experimental_report(*args, **kwargs):
     with test_app._lock:
         report = test_app._state.get("result")
         if isinstance(report, dict):
-            report.setdefault("attention", {})["backend"] = "EXP frame-aware INT8 sparse (local window + endpoint anchors + pooled top-k)"
+            report.setdefault("attention", {})[
+                "backend"] = "EXP frame-aware INT8 sparse (local window + endpoint anchors + pooled top-k)"
             report["attention"]["window_radius_latent_frames"] = WINDOW_RADIUS
             report["attention"]["tokens_per_frame"] = getattr(_worker_context, "tokens_per_frame", TOKENS_PER_FRAME)
-            test_app._state["stage"] = f"Experimental {getattr(_worker_context, 'steps', EXPERIMENT_STEPS)}-step route test completed"
+            test_app._state[
+                "stage"] = f"Experimental {getattr(_worker_context, 'steps', EXPERIMENT_STEPS)}-step route test completed"
 
 
 test_app._run_test = _run_test_with_experimental_report
@@ -97,38 +99,43 @@ test_app.PAGE = test_app.PAGE.replace(
 )
 
 # Remove the redundant checkpoint / generation / VAE summary cards above PROMPT.
-test_app.PAGE = re.sub(r'\s*<div class="metricgrid">.*?</div>\s*(?=<label for="prompt">)', "", test_app.PAGE, count=1, flags=re.S)
+test_app.PAGE = re.sub(r'\s*<div class="metricgrid">.*?</div>\s*(?=<label for="prompt">)', "", test_app.PAGE, count=1,
+                       flags=re.S)
 
 test_app.PAGE = test_app.PAGE.replace(
     "const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:$('prompt').value,seed,budget,cudaRowTile,turboPath,turboStrength,mysticPath,mysticStrength})});",
     "const body=new FormData();for(const [k,v] of Object.entries({prompt:$('prompt').value,seed,budget,cudaRowTile,turboPath,turboStrength,mysticPath,mysticStrength,width:Number($('width').value),height:Number($('height').value),frames:Number($('frames').value),steps:Number($('steps').value)}))body.append(k,String(v));if(window.__h3ChosenImage){const ext=({ 'image/png':'.png','image/jpeg':'.jpg','image/webp':'.webp'})[window.__h3ChosenImage.type]||'.png';body.append('image',window.__h3ChosenImage,'first-frame'+ext);}const r=await fetch('/api/run',{method:'POST',body});"
 )
 
-test_app.PAGE = test_app.PAGE.replace('<option value="0.15" selected>15% sparse</option>', '<option value="0.15">15% sparse</option>').replace('<option value="0.30">30% sparse</option>', '<option value="0.30" selected>30% sparse</option>');
+test_app.PAGE = test_app.PAGE.replace('<option value="0.15" selected>15% sparse</option>',
+                                      '<option value="0.15">15% sparse</option>').replace(
+    '<option value="0.30">30% sparse</option>', '<option value="0.30" selected>30% sparse</option>');
 
-test_app.PAGE = test_app.PAGE.replace("<b>480 × 480</b>", "<b>Configurable</b>").replace("<b>39 · 24 FPS</b>", "<b>User defined · 24 FPS</b>").replace("<b>Euler · 4 steps</b>", "<b>Euler · User defined</b>");
+test_app.PAGE = test_app.PAGE.replace("<b>480 × 480</b>", "<b>Configurable</b>").replace("<b>39 · 24 FPS</b>",
+                                                                                         "<b>User defined · 24 FPS</b>").replace(
+    "<b>Euler · 4 steps</b>", "<b>Euler · User defined</b>");
 
-test_app.PAGE = test_app.PAGE.replace("</style>", ".field-hint{display:block;margin-top:5px;color:#8799af;font-size:10px;line-height:1.4}#imagePreviewWrap[hidden]{display:none!important}.section-head{margin:18px 0 6px;padding-top:12px;border-top:1px solid #304054;color:#cbd8e8;font-size:10px;font-weight:900;letter-spacing:1px}.row.three{grid-template-columns:repeat(3,minmax(0,1fr))}.image-drop{min-height:122px;border:1px dashed #526982;border-radius:12px;background:#0d151f;display:flex;align-items:center;justify-content:center;padding:12px;cursor:pointer;text-align:center;color:#cbd8e8}.upload-mark{margin:0 auto 7px;width:32px;height:32px;border-radius:10px;background:#20364f;color:#a9cbff;font-size:23px;line-height:30px}.image-drop small{display:block;color:#8799af;font-size:11px;margin-top:5px}#imagePreviewWrap{display:flex;align-items:center;gap:12px}#imagePreviewWrap img{width:auto;max-width:180px;height:112px;object-fit:contain;display:block;border-radius:9px;border:1px solid #344a63}.icon-button{width:36px;height:36px;padding:0;border-radius:50%;background:#42232d;color:#ffc0c9;font-size:24px;line-height:1;border:1px solid #77404e;cursor:pointer}@media(max-width:800px){.row.three{grid-template-columns:repeat(3,minmax(0,1fr))}}</style>");
+test_app.PAGE = test_app.PAGE.replace("</style>",
+                                      ".field-hint{display:block;margin-top:5px;color:#8799af;font-size:10px;line-height:1.4}#imagePreviewWrap[hidden]{display:none!important}.section-head{margin:18px 0 6px;padding-top:12px;border-top:1px solid #304054;color:#cbd8e8;font-size:10px;font-weight:900;letter-spacing:1px}.row.three{grid-template-columns:repeat(3,minmax(0,1fr))}.image-drop{min-height:122px;border:1px dashed #526982;border-radius:12px;background:#0d151f;display:flex;align-items:center;justify-content:center;padding:12px;cursor:pointer;text-align:center;color:#cbd8e8}.upload-mark{margin:0 auto 7px;width:32px;height:32px;border-radius:10px;background:#20364f;color:#a9cbff;font-size:23px;line-height:30px}.image-drop small{display:block;color:#8799af;font-size:11px;margin-top:5px}#imagePreviewWrap{display:flex;align-items:center;gap:12px}#imagePreviewWrap img{width:auto;max-width:180px;height:112px;object-fit:contain;display:block;border-radius:9px;border:1px solid #344a63}.icon-button{width:36px;height:36px;padding:0;border-radius:50%;background:#42232d;color:#ffc0c9;font-size:24px;line-height:1;border:1px solid #77404e;cursor:pointer}@media(max-width:800px){.row.three{grid-template-columns:repeat(3,minmax(0,1fr))}}</style>");
 test_app.PAGE = test_app.PAGE.replace("</script>", "\n".join([
-"const prefIds=['prompt','width','height','frames','steps','seed','videoShift','audioShift','budget','cudaRowTile','turboPath','turboStrength','mysticPath','mysticStrength'];",
-"const prefKey='h3.exp.vdn.preferences.v2',dbName='h3-exp-vdn-assets',storeName='images',imageKey='first-frame';",
-"function savePrefs(){const p={};prefIds.forEach(id=>p[id]=$(id).value);try{localStorage.setItem(prefKey,JSON.stringify(p));}catch(e){}}",
-"function restorePrefs(){try{const p=JSON.parse(localStorage.getItem(prefKey)||'{}');prefIds.forEach(id=>{if(p[id]!==undefined)$(id).value=p[id];});}catch(e){}}",
-"function openDb(){return new Promise((ok,no)=>{const r=indexedDB.open(dbName,1);r.onupgradeneeded=()=>r.result.createObjectStore(storeName);r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);});}",
-"async function saveBlob(b){const d=await openDb();await new Promise((ok,no)=>{const t=d.transaction(storeName,'readwrite');t.objectStore(storeName).put(b,imageKey);t.oncomplete=ok;t.onerror=()=>no(t.error);});d.close();}",
-"async function readBlob(){const d=await openDb();const b=await new Promise((ok,no)=>{const r=d.transaction(storeName).objectStore(storeName).get(imageKey);r.onsuccess=()=>ok(r.result||null);r.onerror=()=>no(r.error);});d.close();return b;}",
-"async function deleteBlob(){const d=await openDb();await new Promise((ok,no)=>{const t=d.transaction(storeName,'readwrite');t.objectStore(storeName).delete(imageKey);t.oncomplete=ok;t.onerror=()=>no(t.error);});d.close();}",
-"function showBlob(b){if(!b)return;window.__h3ChosenImage=b;const old=$('imagePreview').src;if(old.startsWith('blob:'))URL.revokeObjectURL(old);$('imagePreview').src=URL.createObjectURL(b);$('imageEmpty').hidden=true;$('imagePreviewWrap').hidden=false;}",
-"restorePrefs();prefIds.forEach(id=>$(id).addEventListener('input',savePrefs));",
-"function snapH3Frames(n){n=Math.max(5,Math.ceil(Number(n)||5));return 5+17*Math.ceil((n-5)/17);}",
-"$('frames').addEventListener('change',()=>{const n=snapH3Frames($('frames').value);$('frames').value=n;savePrefs();});",
-"$('imageDrop').addEventListener('click',e=>{if(!e.target.closest('#removeImage'))$('i2vImage').click();});",
-"$('i2vImage').addEventListener('change',async()=>{const f=$('i2vImage').files[0];if(!f)return;if(!['image/png','image/jpeg','image/webp'].includes(f.type)||f.size>20*1024*1024){$('stage').textContent='Use PNG/JPG/WEBP up to 20 MB.';$('i2vImage').value='';return;}showBlob(f);try{await saveBlob(f);}catch(e){$('stage').textContent='Could not save image in browser storage: '+e.message;}});",
-"$('removeImage').addEventListener('click',async()=>{window.__h3ChosenImage=null;$('i2vImage').value='';$('imagePreviewWrap').hidden=true;$('imageEmpty').hidden=false;$('imagePreview').removeAttribute('src');try{await deleteBlob();}catch(e){}});",
-"(async()=>{try{const b=await readBlob();if(b)showBlob(b);}catch(e){}})();",
-"</script>"
+    "const prefIds=['prompt','width','height','frames','steps','seed','videoShift','audioShift','budget','cudaRowTile','turboPath','turboStrength','mysticPath','mysticStrength'];",
+    "const prefKey='h3.exp.vdn.preferences.v2',dbName='h3-exp-vdn-assets',storeName='images',imageKey='first-frame';",
+    "function savePrefs(){const p={};prefIds.forEach(id=>p[id]=$(id).value);try{localStorage.setItem(prefKey,JSON.stringify(p));}catch(e){}}",
+    "function restorePrefs(){try{const p=JSON.parse(localStorage.getItem(prefKey)||'{}');prefIds.forEach(id=>{if(p[id]!==undefined)$(id).value=p[id];});}catch(e){}}",
+    "function openDb(){return new Promise((ok,no)=>{const r=indexedDB.open(dbName,1);r.onupgradeneeded=()=>r.result.createObjectStore(storeName);r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);});}",
+    "async function saveBlob(b){const d=await openDb();await new Promise((ok,no)=>{const t=d.transaction(storeName,'readwrite');t.objectStore(storeName).put(b,imageKey);t.oncomplete=ok;t.onerror=()=>no(t.error);});d.close();}",
+    "async function readBlob(){const d=await openDb();const b=await new Promise((ok,no)=>{const r=d.transaction(storeName).objectStore(storeName).get(imageKey);r.onsuccess=()=>ok(r.result||null);r.onerror=()=>no(r.error);});d.close();return b;}",
+    "async function deleteBlob(){const d=await openDb();await new Promise((ok,no)=>{const t=d.transaction(storeName,'readwrite');t.objectStore(storeName).delete(imageKey);t.oncomplete=ok;t.onerror=()=>no(t.error);});d.close();}",
+    "function showBlob(b){if(!b)return;window.__h3ChosenImage=b;const old=$('imagePreview').src;if(old.startsWith('blob:'))URL.revokeObjectURL(old);$('imagePreview').src=URL.createObjectURL(b);$('imageEmpty').hidden=true;$('imagePreviewWrap').hidden=false;}",
+    "restorePrefs();prefIds.forEach(id=>$(id).addEventListener('input',savePrefs));",
+    "function snapH3Frames(n){n=Math.max(5,Math.ceil(Number(n)||5));return 5+17*Math.ceil((n-5)/17);}",
+    "$('frames').addEventListener('change',()=>{const n=snapH3Frames($('frames').value);$('frames').value=n;savePrefs();});",
+    "$('imageDrop').addEventListener('click',e=>{if(!e.target.closest('#removeImage'))$('i2vImage').click();});",
+    "$('i2vImage').addEventListener('change',async()=>{const f=$('i2vImage').files[0];if(!f)return;if(!['image/png','image/jpeg','image/webp'].includes(f.type)||f.size>20*1024*1024){$('stage').textContent='Use PNG/JPG/WEBP up to 20 MB.';$('i2vImage').value='';return;}showBlob(f);try{await saveBlob(f);}catch(e){$('stage').textContent='Could not save image in browser storage: '+e.message;}});",
+    "$('removeImage').addEventListener('click',async()=>{window.__h3ChosenImage=null;$('i2vImage').value='';$('imagePreviewWrap').hidden=true;$('imageEmpty').hidden=false;$('imagePreview').removeAttribute('src');try{await deleteBlob();}catch(e){}});",
+    "(async()=>{try{const b=await readBlob();if(b)showBlob(b);}catch(e){}})();",
+    "</script>"
 ]));
-
 
 # Prototype styling: retain the dark layout and use a vivid pink live progress bar.
 test_app.PAGE = test_app.PAGE.replace(
@@ -195,24 +202,27 @@ test_app.app.config["MAX_CONTENT_LENGTH"] = 41 * 1024 * 1024
 # remain unchanged.
 _original_generate_capture = test_app._generate_with_profile_capture
 
+
 def _generate_with_optional_i2v(pipeline, **kwargs):
     image_path = getattr(_worker_context, "image_path", None)
     last_image_path = getattr(_worker_context, "last_image_path", None)
     kwargs.update(width=getattr(_worker_context, "width", DEFAULT_WIDTH),
-        height=getattr(_worker_context, "height", DEFAULT_HEIGHT),
-        frames=getattr(_worker_context, "frames", DEFAULT_FRAMES),
-        steps=getattr(_worker_context, "steps", EXPERIMENT_STEPS),
-        video_shift=getattr(_worker_context, "video_shift", 6.0),
-        audio_shift=getattr(_worker_context, "audio_shift", 3.0))
+                  height=getattr(_worker_context, "height", DEFAULT_HEIGHT),
+                  frames=getattr(_worker_context, "frames", DEFAULT_FRAMES),
+                  steps=getattr(_worker_context, "steps", EXPERIMENT_STEPS),
+                  video_shift=getattr(_worker_context, "video_shift", 6.0),
+                  audio_shift=getattr(_worker_context, "audio_shift", 3.0))
     if image_path:
         kwargs["image_path"] = image_path
     if last_image_path:
         kwargs["last_image_path"] = last_image_path
     return _original_generate_capture(pipeline, **kwargs)
 
+
 test_app._generate_with_profile_capture = _generate_with_optional_i2v
 
 _original_experimental_worker = _run_test_with_experimental_report
+
 
 def _run_test_with_optional_i2v(*args, image_path=None, last_image_path=None, run_config=None, **kwargs):
     c = run_config or {}
@@ -233,9 +243,9 @@ def _run_test_with_optional_i2v(*args, image_path=None, last_image_path=None, ru
             if isinstance(report, dict):
                 t = report.setdefault("test", {})
                 t.update(mode="I2V" if image_path else "T2V",
-                    width=_worker_context.width, height=_worker_context.height,
-                    frames=_worker_context.frames, steps=_worker_context.steps,
-                    video_shift=_worker_context.video_shift, audio_shift=_worker_context.audio_shift)
+                         width=_worker_context.width, height=_worker_context.height,
+                         frames=_worker_context.frames, steps=_worker_context.steps,
+                         video_shift=_worker_context.video_shift, audio_shift=_worker_context.audio_shift)
                 if image_path:
                     t["first_frame_conditioning"] = True
                 if last_image_path:
@@ -255,7 +265,9 @@ def _run_test_with_optional_i2v(*args, image_path=None, last_image_path=None, ru
                 except Exception:
                     pass
 
+
 test_app._run_test = _run_test_with_optional_i2v
+
 
 def _experimental_api_run():
     with test_app._lock:
@@ -275,7 +287,8 @@ def _experimental_api_run():
         if not (256 <= width <= 1024 and 256 <= height <= 1024 and width % 32 == 0 and height % 32 == 0):
             raise ValueError("Width and height must be 256–1024 and multiples of 32.")
         if not 5 <= frames <= 257:
-            raise ValueError("H3 frame count must resolve to a valid 5 + 17*n count (maximum 243 within this test app).")
+            raise ValueError(
+                "H3 frame count must resolve to a valid 5 + 17*n count (maximum 243 within this test app).")
         if steps < 1:
             raise ValueError("Steps must be at least 1.")
         _tokens_per_frame(width, height)
@@ -293,7 +306,8 @@ def _experimental_api_run():
         return jsonify({"error": "Seed, budget, row tile and LoRA strengths must be valid numbers."}), 400
     if seed < -1 or budget not in test_app.BUDGETS or cuda_row_tile not in test_app.CUDA_ROW_TILE_OPTIONS:
         return jsonify({"error": "Invalid seed, attention budget or CUDA row tile."}), 400
-    if not all(map(lambda x: __import__("math").isfinite(x) and x >= 0, (turbo_strength, mystic_strength, video_shift, audio_shift))):
+    if not all(map(lambda x: __import__("math").isfinite(x) and x >= 0,
+                   (turbo_strength, mystic_strength, video_shift, audio_shift))):
         return jsonify({"error": "LoRA strengths must be finite and non-negative."}), 400
 
     turbo_path = str(data.get("turboPath", "")).strip()
@@ -341,8 +355,8 @@ def _experimental_api_run():
                   "video_shift": video_shift, "audio_shift": audio_shift}
     with test_app._lock:
         test_app._state.update(state="queued", worker_active=True, stage="Queued",
-            completed=0, total=steps * 50, started=None,
-            elapsed_seconds=0.0, result=None, error=None)
+                               completed=0, total=steps * 50, started=None,
+                               elapsed_seconds=0.0, result=None, error=None)
     try:
         threading.Thread(
             target=test_app._run_test,
@@ -361,6 +375,7 @@ def _experimental_api_run():
         raise
     return jsonify({"state": "queued", "mode": "I2V" if upload_path else "T2V",
                     "last_frame": bool(last_upload_path)}), 202
+
 
 test_app.app.view_functions["api_run"] = _experimental_api_run
 
