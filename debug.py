@@ -20,6 +20,7 @@ from engine.h3_mystic_lora import GLOBALS, NUM_BLOCKS, RANK, TARGETS
 # ----------------------------- CONFIG ---------------------------------
 LORA_DIRECTORY = Path(r"C:\Users\User\PycharmProjects\pythonProject\models\loras")
 MYSTIC_CHECKPOINT = Path(r"C:\Users\User\PycharmProjects\pythonProject\models\loras\Mystic-V5.safetensors")
+OFFICIAL_MYSTIC_FL2VA_V5_SHA256 = "4168917daeb6e570a004bc6994f73d091b9f3e887f7e946bd00c0f2f7573e5f3"
 # ----------------------------------------------------------------------
 
 
