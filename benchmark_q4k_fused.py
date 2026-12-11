@@ -119,7 +119,7 @@ def fused_projection(gguf, name: str, x: torch.Tensor, row_tile: int = 16):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--gguf", default=str(SETTINGS.model_path), help="H3 GGUF checkpoint path.")
+    parser.add_argument("--gguf", default=str(SETTINGS.model_path.with_name("minimax_h3_fl2va_pruned-Q4_K.gguf")), help="Q4_K H3 GGUF checkpoint path.")
     parser.add_argument("--tensor", default="blocks.0.mlp.fc1.weight")
     parser.add_argument("--tokens", type=int, default=5453)
     parser.add_argument("--row-tile", type=int, default=128)
