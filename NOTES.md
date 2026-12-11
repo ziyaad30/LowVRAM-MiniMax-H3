@@ -2,7 +2,7 @@
 
 **Repository:** `ziyaad30/LowVRAM-MiniMax-H3`  
 **Active branch:** `clean/proto-beta-runtime`  
-**Last updated:** 2026-12-11  
+**Last updated:** 2026-12-12  
 **Purpose:** Persistent handover notes. Read this before changing code or asking the user to repeat project context.
 
 ---
@@ -333,3 +333,16 @@ A simple analogy: previously, each frame effectively searched the whole crowd; n
 - Keep the current working settings and route unchanged while these longer runs are being evaluated. Do not infer a speedup from ETAs alone; compare completed runs with matching settings and record final elapsed time and quality.
 - Main unresolved performance target remains scaling above 200 spatial tokens/frame. Synthetic tests previously showed native sparse-attention time increasing from about 254 ms at 190 tokens/frame to about 328 ms at 225 tokens/frame; lower video budgets reduced synthetic kernel time but have not been validated for generated-video quality. Do not lower the production budget until a controlled generation comparison confirms acceptable visual/audio quality.
 
+
+
+## 22. Completed 107-frame generation milestone (2026-12-12)
+
+- User completed the **608×320, 107-frame, 4-step** T2V run on the GTX 1650.
+- Total generation time: **00:24:04**.
+- Text-encoder start through end of transformer blocks: **00:22:40**.
+- User reported quality was slightly improved again, consistent with the 90-frame result.
+- Important motion observation: the additional frames made the woman's movement look more natural and less rushed. The action has more temporal room to unfold; this is a meaningful motion-quality improvement, not merely a detail/sharpness change.
+- This is a completed user-run result, unlike the earlier 22–24 minute ETA recorded in section 21.
+- Comparison with the earlier 608×320, 90-frame run: 90 frames completed in 14:01, with 12:51 from text encoder through transformer blocks. The 107-frame run took 24:04 total, with 22:40 for that same reported stage. The increase is substantial relative to the 17 additional displayed frames and needs investigation.
+- Keep the current generation settings and sparse-attention route unchanged while diagnosing. Do not trade away the observed natural motion or quality for a speculative speed improvement.
+- Next investigation: trace how displayed frame count maps to latent frame count, packed sequence length, attention route density, and per-block/per-step work for 90 versus 107 frames. Use actual runtime geometry/logs and the existing debug.py; do not assume the extra 17 frames alone explain the increase.
