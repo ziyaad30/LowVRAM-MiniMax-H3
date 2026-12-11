@@ -23,7 +23,7 @@ from exp_vdn_sparse_attention import sparse_video_attention, smoke_test
 
 WINDOW_RADIUS = 1
 EXPERIMENT_STEPS = 4
-DEFAULT_WIDTH, DEFAULT_HEIGHT, DEFAULT_FRAMES = 576, 288, 90
+DEFAULT_WIDTH, DEFAULT_HEIGHT, DEFAULT_FRAMES = 480, 480, 39
 if WINDOW_RADIUS < 0 or EXPERIMENT_STEPS < 1:
     raise ValueError("Window radius must be non-negative and steps must be positive.")
 test_app.STEPS = EXPERIMENT_STEPS
@@ -186,32 +186,6 @@ $('cancel').onclick=async()=>{try{const r=await fetch('/api/cancel',{method:'POS
 
 geometry();refresh();
 </script></body></html>"""
-
-# Dedicated, isolated Majestic V3.2 B inference test. The schema router
-# automatically selects MajesticV32LoRA for this checkpoint.
-MAJESTIC_TEST_PATH = r"C:\Users\User\PycharmProjects\pythonProject\models\loras\Majestic_V3.2_B.safetensors"
-test_app.PAGE = test_app.PAGE.replace(
-    'id="width" type="number" min="256" max="1024" step="32" value="480"',
-    'id="width" type="number" min="256" max="1024" step="32" value="576"',
-).replace(
-    'id="height" type="number" min="256" max="1024" step="32" value="480"',
-    'id="height" type="number" min="256" max="1024" step="32" value="288"',
-).replace(
-    'id="frames" type="number" min="5" max="243" step="17" value="39"',
-    'id="frames" type="number" min="5" max="243" step="17" value="90"',
-).replace(
-    'id="videoShift" type="number" min="0" step="0.1" value="12"',
-    'id="videoShift" type="number" min="0" step="0.1" value="6"',
-).replace(
-    '<label for="turboPath">FL2VA TURBO LoRA · OPTIONAL</label><input id="turboPath" type="text" placeholder="Full .safetensors path">',
-    '<label for="turboPath">MAJESTIC V3.2 B LoRA · ISOLATED TEST</label><input id="turboPath" type="text" placeholder="Majestic_V3.2_B.safetensors">',
-).replace(
-    '<label for="turboStrength">TURBO STRENGTH</label>',
-    '<label for="turboStrength">MAJESTIC STRENGTH</label>',
-).replace(
-    "restorePrefs();",
-    "restorePrefs();\nif(!$('turboPath').value.trim())$('turboPath').value=MAJESTIC_TEST_PATH;\n$('mysticPath').value='';$('mysticPath').disabled=true;$('mysticStrength').disabled=true;"
-);
 
 test_app.PORT = 7876
 test_app.app.config["MAX_CONTENT_LENGTH"] = 41 * 1024 * 1024
