@@ -438,12 +438,6 @@ def packed_dense_check(device=None, *, force=False):
     return bool(detail.get('packed_dense_passed', False))
 
 
-def fused_q_check(device=None, *, force=False):
-    """Whether the optional exact fused-Q producer passed device parity."""
-    _passed, detail = _load_result(device, force=force)
-    return bool(detail.get('fused_q', {}).get('passed', False))
-
-
 def sparse_lse_check(device=None, *, force=False):
     """Whether the separately tested native 128x128 sparse-LSE path is healthy."""
     if not torch.cuda.is_available() or not loader.is_available():
