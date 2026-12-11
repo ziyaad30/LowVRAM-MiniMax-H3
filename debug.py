@@ -140,16 +140,10 @@ def run_geometry_case():
         torch.cuda.synchronize()
         _, times = median_time(lambda: native.block_sparse_int8_attention_from_prequantized(carrier,route,output_layout=native.OUTPUT_NHD,validate_geometry=True))
         return {'geometry':label,'median_s':round(statistics.median(times),4),'runs_s':times,'route_slots':int(route.counts.float().mean().item())}
-    from engine.h3_sparse_native import selftest
-    base_ok = bool(selftest.sparse_geometry_check(64,32,q.device))
-    results = [bench(route32,'64Qx32KV')] if base_ok else [{'geometry':'64Qx32KV','available':False}]
+    results = [bench(route32,'64Qx32KV')]
     route64 = coarsen_kv_32_to_64(route32)
     for qt,kt in ((64,64),(128,64)):
         try:
-            available = bool(selftest.sparse_geometry_check(qt,kt,q.device))
-            if not available:
-                results.append({'geometry':f'{qt}Qx{kt}KV','available':False})
-                continue
             candidate = route64 if qt == 64 else native._coarsen_64q_route_to_128q(route64,(sequence+63)//64)
             item = bench(candidate,f'{qt}Qx{kt}KV')
             item['available'] = True
