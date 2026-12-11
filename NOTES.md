@@ -315,3 +315,21 @@ A simple analogy: previously, each frame effectively searched the whole crowd; n
 - Found the real integration defect: both the experimental generation call and its smoke test passed `validate_geometry=False`, bypassing the self-test gate even though the standalone adapter had been changed to validate geometry.
 - Changed both calls to `validate_geometry=True`. The actual 64Q x 32KV route now goes through the restored device self-test before native execution. No route algorithm, token budget, generation setting, or production tile geometry was changed.
 - User's GTX 1650 self-test result already confirms the 64Q x 32KV geometry passes numerically. The beta runtime must still be exercised after this change to confirm the integrated path.
+
+## 21. Native validation integration and longer-video milestones (2026-12-11)
+
+### Code change just validated by the user
+- In `exp_vdn_sparse_attention.py`, changed both the production frame-aware sparse-attention call and its smoke-test call from `validate_geometry=False` to `validate_geometry=True`.
+- This closes the integration gap: `proto_beta_app.py` monkey-patches the beta runtime to use `exp_vdn_sparse_attention.sparse_video_attention()`, so the experimental router is the actual beta generation path. Previously, that path bypassed the native geometry self-test even though the standalone adapter had validation enabled.
+- No routing algorithm, attention budget, tile geometry, generation step count, resolution, or other generation setting was changed by this fix.
+- User ran the beta app successfully after the change on a GTX 1650. This confirms the integrated validation path did not prevent generation. The user's earlier standalone native self-test also passed the production 64Q x 32KV geometry.
+- Code change purpose: correctness/safety gate, **not a direct speed optimization**.
+
+### User-reported generation results after the fix
+- **608×320, 90 frames, 4 steps:** total time **14:01**. Text-encoder start through end of transformer blocks: **12:51**. User reported quality was slightly, but noticeably, better. This is a successful end-to-end beta runtime result with validation enabled.
+- **640×352, 220 spatial tokens/frame, 3.75 seconds:** user observed an in-progress ETA of **23–25 minutes**. This was described as encouraging compared with earlier performance. This is an ETA observation only; no completed elapsed time or final quality result has yet been supplied. Do not record it as a completed benchmark.
+- **608×320, 107 frames, 4.46 seconds:** user observed an in-progress ETA of **22–24 minutes**. This is close to the user's next target of approximately 5 seconds. This is also an ETA observation only; no completed elapsed time or final quality result has yet been supplied.
+- The 608×320, 90-frame result is the user's current milestone: good generation with slightly improved quality on the GTX 1650. The next milestone is 107 frames at the same 608×320 canvas (4.46 seconds), approaching the 5-second goal.
+- Keep the current working settings and route unchanged while these longer runs are being evaluated. Do not infer a speedup from ETAs alone; compare completed runs with matching settings and record final elapsed time and quality.
+- Main unresolved performance target remains scaling above 200 spatial tokens/frame. Synthetic tests previously showed native sparse-attention time increasing from about 254 ms at 190 tokens/frame to about 328 ms at 225 tokens/frame; lower video budgets reduced synthetic kernel time but have not been validated for generated-video quality. Do not lower the production budget until a controlled generation comparison confirms acceptable visual/audio quality.
+
