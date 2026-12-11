@@ -31,7 +31,8 @@ from engine.h3_stream_linear import GGUF, TiledGGUFLinear, TYPE_Q4_K
 def _q4k_fused_mm(
     X, PACKED, Y,
     TOKENS: tl.constexpr, IN_WIDTH: tl.constexpr,
-    ROWS: tl.constexpr, ROW_BYTES: tl.constexpr,
+    ROWS: tl.constexpr, OUTPUT_ROWS: tl.constexpr, ROW_START: tl.constexpr,
+    ROW_BYTES: tl.constexpr,
     BM: tl.constexpr, BN: tl.constexpr, BK: tl.constexpr,
 ):
     pid_m = tl.program_id(0)
@@ -68,7 +69,8 @@ def _q4k_fused_mm(
 
         s0 = tl.load(PACKED + base + 4 + scale_index[:, None], nr[None, :] < ROWS, other=0).to(tl.int32)
         s_hi = tl.load(PACKED + base + 4 + (scale_index + 4)[:, None], nr[None, :] < ROWS, other=0).to(tl.int32)
-        s_lo = tl.load(PACKED + base + 4 + (scale_index - 4)[:, None], nr[None, :] < ROWS, other=0).to(tl.int32)
+        safe_scale_lo = tl.maximum(scale_index - 4, 0)
+        s_lo = tl.load(PACKED + base + 4 + safe_scale_lo[:, None], nr[None, :] < ROWS, other=0).to(tl.int32)
 
         scale = tl.where(
             scale_index[:, None] < 4,
@@ -91,8 +93,9 @@ def _q4k_fused_mm(
         w = tl.where(k[:, None] < IN_WIDTH, w, 0.0)
         acc += tl.dot(x, w, input_precision="ieee")
 
-    tl.store(Y + mt[:, None] * ROWS + nr[None, :], acc,
-             (mt[:, None] < TOKENS) & (nr[None, :] < ROWS))
+    out_nr = ROW_START + nr
+    tl.store(Y + mt[:, None] * OUTPUT_ROWS + out_nr[None, :], acc,
+             (mt[:, None] < TOKENS) & (nr[None, :] < ROWS) & (out_nr[None, :] < OUTPUT_ROWS))
 
 
 @torch.inference_mode()
@@ -115,7 +118,8 @@ def fused_projection(gguf, name: str, x: torch.Tensor, row_tile: int = 16):
             raw.release()
         packed = torch.from_numpy(packed_host).to(device)
         _q4k_fused_mm[(triton.cdiv(tokens, 16), triton.cdiv(rows, 16))](
-            x, packed, output, tokens, tensor.input_width, rows, row_bytes,
+            x, packed, output, tokens, tensor.input_width, rows,
+            tensor.output_rows, first, row_bytes,
             16, 16, 32, num_warps=4, num_stages=1,
         )
         del packed, packed_host
