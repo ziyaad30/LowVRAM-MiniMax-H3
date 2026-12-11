@@ -268,3 +268,12 @@ A simple analogy: previously, each frame effectively searched the whole crowd; n
 - Output is one compact JSON line. Run with the existing `wan_312_triton32` environment and paste that line.
 - These are synthetic stage-isolation measurements, not end-to-end generation timings. Compare the two cases to identify whether the additional spatial tokens primarily increase routing, quantization, or native attention cost. Do not change runtime code until the result is reviewed.
 - Commit: `7d2d8cb` (debug script extension); notes update follows.
+
+
+## 16. Native sparse-kernel scaling and budget sweep (2026-12-11)
+
+- User's GTX 1650 synthetic stage timings show warm route construction and Q/K/V quantization are small relative to the native sparse-attention call: 190 tokens/frame = 9.3 ms route, 11.2 ms quantization, 254.2 ms attention; 225 tokens/frame = 10.7 ms route, 12.3 ms quantization, 327.8 ms attention.
+- Increasing from 190 to 225 tokens/frame raised native attention time about 29%, while video query tiles rose 17.5% and average selected key tiles/query rose about 13.3%. The native kernel's increased selected tile work is the next optimization target; this does not prove arithmetic is the only cost.
+- The wrapper's timed native call allocates its output tensor and launches the compiled sparse kernel. Quantization is measured separately; the route is reused during timed calls.
+- Extend the same root debug.py (no new script) to sweep video_budget = 0.15, 0.20, 0.25, 0.30 at both 190 and 225 tokens/frame. Compare selected route density with native attention time.
+- Diagnostic only: lower budgets may omit useful long-range frame connections and affect video/audio quality. Do not change production defaults until a generated result is visually and audibly checked.
