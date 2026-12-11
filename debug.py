@@ -84,7 +84,7 @@ def run_mystic_v5_audit() -> None:
 
     block_ids = set()
     for key in actual:
-        match = re.match(r"^diffusion_model\\.blocks\\.(\\d+)\\.", key)
+        match = re.match(r"^diffusion_model\.blocks\.(\d+)\.", key)
         if match:
             block_ids.add(int(match.group(1)))
 
