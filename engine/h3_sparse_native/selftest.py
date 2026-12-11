@@ -316,7 +316,7 @@ def run(device=None, *, verbose=False):
               % ', '.join('%s=%s' % item for item in geometry_health.items()))
         print('  bit-identical diagnostic: %s'
               % ', '.join('%s=%s' % item for item in parity.items()))
-        print('  production 64KV sparse  : %s'
+        print('  production 64Q x 32KV : %s'
               % ('ok' if production_sparse_ok else 'FAIL'))
     return passed, detail
 
@@ -454,11 +454,6 @@ def sparse_lse_check(device=None, *, force=False):
                 LOG_PREFIX, key, detail,
             )
         return passed
-
-
-_chunk_lock = threading.Lock()
-_chunk_results = {}
-_CHUNK_ROWS = 128  # five V scale blocks at 640 keys
 
 
 def chunk_scaled_v_check(device=None, *, force=False):
