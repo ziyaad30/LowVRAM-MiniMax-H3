@@ -301,7 +301,7 @@ def _experimental_api_run():
     if turbo_path and not Path(turbo_path).expanduser().is_file():
         return jsonify({"error": f"FL2VA Turbo LoRA not found: {turbo_path}"}), 400
     if mystic_path and not Path(mystic_path).expanduser().is_file():
-        return jsonify({"error": f"Mystic-V5 LoRA not found: {mystic_path}"}), 400
+        return jsonify({"error": f"Style LoRA (Mystic V5 / Majestic V3.2 B) not found: {mystic_path}"}), 400
 
     upload_path = None
     last_upload_path = None
