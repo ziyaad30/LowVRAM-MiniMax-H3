@@ -218,6 +218,16 @@ class H3Pipeline:
         if mystic_lora_path is not None and str(mystic_lora_path).strip():
             from .h3_mystic_lora import MysticV5LoRA
             mystic_lora = MysticV5LoRA(mystic_lora_path, strength=mystic_lora_strength)
+            mystic_info = mystic_lora.summary()
+            mystic_size_gib = mystic_lora.path.stat().st_size / (1024 ** 3)
+            print(
+                f"[H3 Mystic-V5 LoRA] validated {mystic_info['file']}: "
+                f"{mystic_size_gib:.2f} GiB, {mystic_info['tensor_count']} tensors, "
+                f"{mystic_info['transformer_blocks']} transformer blocks, "
+                f"rank={mystic_info['rank']}, strength={mystic_info['strength']:g}, "
+                f"global_targets={len(mystic_info['global_audio_targets'])}",
+                flush=True,
+            )
         if turbo_lora is not None and mystic_lora is not None:
             from .h3_multi_lora import H3CombinedLoRA
             lora = H3CombinedLoRA(turbo_lora, mystic_lora)
