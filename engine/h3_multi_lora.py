@@ -18,9 +18,9 @@ class H3NoOpBlock:
 class H3CombinedBlock:
     """Adds two adapter deltas to the same streamed H3 projections."""
 
-    def __init__(self, turbo_block=None, mystic_block=None):
+    def __init__(self, turbo_block=None, style_block=None):
         self.turbo_block = turbo_block
-        self.mystic_block = mystic_block
+        self.style_block = style_block
         self._print_diagnostics = False
 
     @property
@@ -30,7 +30,7 @@ class H3CombinedBlock:
     @print_diagnostics.setter
     def print_diagnostics(self, value):
         self._print_diagnostics = bool(value)
-        for block in (self.turbo_block, self.mystic_block):
+        for block in (self.turbo_block, self.style_block):
             if block is not None:
                 block.print_diagnostics = self._print_diagnostics
 
@@ -62,34 +62,35 @@ class H3CombinedGlobal:
 class H3CombinedLoRA:
     """Loads active block factors and composes global audio adapters."""
 
-    def __init__(self, turbo, mystic):
-        if turbo is None and mystic is None:
+    def __init__(self, turbo, style):
+        if turbo is None and style is None:
             raise ValueError("At least one H3 LoRA adapter is required.")
         self.turbo = turbo
-        self.mystic = mystic
+        self.style = style
 
     def load_block(self, scope, index, device):
         turbo_block = (
             self.turbo.load_block(scope, index, device)
             if self.turbo is not None else None
         )
-        mystic_block = (
-            self.mystic.load_block(scope, index, device)
-            if self.mystic is not None and scope == "blocks" else None
-        )
-        if turbo_block is None and mystic_block is None:
-            if scope == "token_refiner" and self.mystic is not None:
+        style_block = None
+        if self.style is not None and (
+            scope == "blocks" or getattr(self.style, "supports_token_refiner", False)
+        ):
+            style_block = self.style.load_block(scope, index, device)
+        if turbo_block is None and style_block is None:
+            if scope == "token_refiner" and self.style is not None:
                 return H3NoOpBlock()
             raise RuntimeError(f"No adapter available for H3 block {scope}:{index}")
         if turbo_block is None:
-            return mystic_block
-        if mystic_block is None:
+            return style_block
+        if style_block is None:
             return turbo_block
-        return H3CombinedBlock(turbo_block, mystic_block)
+        return H3CombinedBlock(turbo_block, style_block)
 
     def load_global(self, target, device="cpu"):
         adapters = []
-        for adapter in (self.turbo, self.mystic):
+        for adapter in (self.turbo, self.style):
             if adapter is not None and callable(getattr(adapter, "load_global", None)):
                 value = adapter.load_global(target, device)
                 if value is not None:
@@ -102,16 +103,11 @@ class H3CombinedLoRA:
         adapters = {}
         if self.turbo is not None:
             adapters["turbo"] = self.turbo.summary()
-        if self.mystic is not None:
-            adapters["mystic_v5"] = {
-                "status": "validated_and_loaded",
-                "file": self.mystic.path.name,
-                "tensor_count": self.mystic.tensor_count,
-                "transformer_blocks": self.mystic.block_count,
-                "global_audio_targets": self.mystic.global_targets,
-                "rank": 16,
-                "alpha_assumption": "alpha=rank=16; no alpha tensors; training metadata ignored",
-                "strength": self.mystic.strength,
-                "gate_value_order": "checkpoint order preserved",
-            }
-        return {"status": "both_adapters_configured", "adapters": adapters}
+        if self.style is not None:
+            style_info = self.style.summary()
+            adapters["style"] = style_info
+            if "Majestic" in style_info.get("format", ""):
+                adapters["majestic_v32"] = style_info
+            else:
+                adapters["mystic_v5"] = style_info
+        return {"status": "configured", "adapters": adapters}
