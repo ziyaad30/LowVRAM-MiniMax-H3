@@ -1,0 +1,192 @@
+# MiniMax-H3 Studio — Working Notes
+
+**Repository:** `ziyaad30/LowVRAM-MiniMax-H3`  
+**Active branch:** `experiment/vdn-inspired-attention`  
+**Last updated:** 2026-12-11  
+**Purpose:** Persistent handover notes. Read this before changing code or asking the user to repeat project context.
+
+---
+
+## 1. Non-negotiable workflow rules
+
+1. **Inspect the exact file the user is running before editing anything.** The current experimental Studio launcher is `proto_beta_app.py`; do not assume `app.py`, `beta_app.py`, `test_app.py`, or another prototype is the active UI.
+2. Trace a setting end-to-end: HTML/UI control → event handler → save/restore → request payload → backend validation → pipeline argument. Do not declare persistence fixed after checking only one layer.
+3. **Preserve existing controls and workflows.** Never remove, replace, rename, or repurpose existing UI controls (especially either LoRA slot or **SAVE SETTINGS**) unless explicitly requested.
+4. Make the smallest targeted change. Do not rewrite unrelated files or "clean up" working code as part of a focused fix.
+5. After a GitHub edit, fetch the exact file again from the target branch and verify the changed content. Report the commit and what was actually verified.
+6. Distinguish code inspection, automated tests, and user-run generation. Never call something runtime-tested if it was only fetched or inspected.
+7. The user runs Python scripts with the **PyCharm Run button**. Give that as the primary run method; do not make PowerShell commands the normal workflow.
+8. Keep logs concise. Avoid flooding the user with diagnostics or asking for long output.
+9. Do not write intermediate latent/debug `.pt` files. Keep experimental changes isolated and prefixed/clearly identified.
+10. Preserve this file and `EXP_VDN_NOTES.md`, `TESTS.md`, and `BETA.md` (if present). Update notes deliberately; do not overwrite other project logs.
+
+## 2. Current app and ports
+
+- **Current experimental Studio:** `proto_beta_app.py`
+- It imports and wraps the existing `test_app.py` in-process; it patches the sparse attention function only in that process.
+- **Port:** 7876
+- **Run:** open `proto_beta_app.py` in PyCharm and click Run.
+- Original `test_app.py` / port 7874 remains the unpatched baseline. Other debug/prototype apps are separate; do not silently switch the user's active app.
+- `proto_beta_app.py` contains an embedded page string and JavaScript. Its UI controls and save behavior therefore need to be inspected in this file, not assumed to live in `templates/index.html` or `static/app.js`.
+
+## 3. SAVE SETTINGS — existing workflow, must preserve
+
+The active `proto_beta_app.py` has an explicit **SAVE SETTINGS** button:
+
+- Button: `id="saveConfig"`
+- Handler: `$('saveConfig').onclick=savePrefs`
+- Storage key: `h3.proto.beta.settings.v1`
+- `savePrefs()` stores a JSON object in browser `localStorage` and displays “Settings saved in this browser.”
+- `restorePrefs()` reads that object on page startup, restores values, restores T2V/I2V mode, then refreshes geometry.
+- This is a deliberate user-triggered Save Settings workflow. **Do not replace it with autosave or remove the button.**
+- Persistence is per browser profile on that machine. It is not server-side storage and is not synced across browsers/devices.
+- Browser file-input uploads (first/last reference images) are not persisted; browsers do not allow restoring a local file selection from localStorage.
+
+Current saved setting IDs in `prefIds`:
+- `prompt`, `width`, `height`, `frames`, `steps`, `seed`
+- `videoShift`, `audioShift`
+- `budget`, `cudaRowTile`
+- `turboPath`, `turboStrength`
+- `mysticPath`, `mysticStrength`
+- `mode` is stored separately in the same object.
+
+When adding a new persistent UI setting, add it to the save/restore path and verify both directions. If the saved object format changes, add a safe migration; do not discard existing user settings.
+
+### Current defaults / known preferences
+
+- Video shift: **6.0** (user compared 6.0 vs 12.0; 12.0 appeared to blur/skew fine background details; 6.0 is the user's chosen setting).
+- Audio shift: **3.0**.
+- VDN window radius: **1**.
+- Default test canvas in launcher: 480×480, 39 frames, 4 steps. These are defaults, not global hard limits on denoising steps.
+- The backend accepts user-supplied steps and rejects values below 1. **Do not hardcode a maximum or force a fixed step count.**
+- Width and height must be multiples of 32.
+- Frame snapping in the UI uses `5 + 17*n`; it does not mean the app is limited to 39 frames. Backend validation should remain consistent with the actual supported frame range and token layout.
+
+## 4. Hardware and environment
+
+- GPU: NVIDIA GeForce GTX 1650, 4 GB VRAM (SM75).
+- System RAM: 16 GB.
+- Python: 3.12.12.
+- PyTorch: 2.9.0+cu126.
+- Triton: 3.2.0.
+- Environment: `wan_312_triton32`.
+- Checkpoint: `C:\Users\User\PycharmProjects\pythonProject\models\diffusion_models\minimax_h3_fl2va_pruned-Q4_K.gguf`
+- LoRA directory: `C:\Users\User\PycharmProjects\pythonProject\models\loras\`
+
+## 5. LoRA slots — preserve the two independent choices
+
+There are exactly two independent optional slots. One adapter from each slot may be enabled together.
+
+### Turbo slot
+- LightX2V Turbo **or** Larry Turbo.
+- Do not conflate the two adapters.
+- Original Larry file: `minimax_h3_turbo_v4_step600_ema.safetensors`
+- Pruned Larry file: `minimax_h3_turbo_v4_step600_ema_pruned_comfyui.safetensors`
+- LightX2V example: `minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors`
+
+### Style slot
+- Mystic V5 **or** Majestic V3.2 B.
+- Mystic example: `Mystic-V5.safetensors`
+- Majestic example: `Majestic_V3.2_B.safetensors`
+
+UI identifiers in the current prototype:
+- Turbo: `turboPath`, `turboStrength`
+- Style: `mysticPath`, `mysticStrength`
+
+Backend request fields:
+- `turboPath`, `turboStrength`
+- `mysticPath`, `mysticStrength`
+
+Router: `engine/h3_turbo_lora_router.py`
+- `load_h3_turbo_lora`: Larry-pruned schema → Larry-pruned loader; otherwise the existing ComfyUI fused-projection loader for LightX2V Turbo.
+- `load_h3_style_lora`: Majestic schema → Majestic loader; otherwise Mystic V5 loader.
+- **Never route Majestic through the Turbo loader.**
+- Pipeline composes the two independently through `H3CombinedLoRA` in `engine/h3_multi_lora.py`.
+- Do not delete the Turbo control when adding or changing the Style control, or vice versa.
+
+### Loader validation evidence (user-provided log)
+
+The user previously supplied a run log showing:
+- Larry-pruned validated: 416 tensors / 208 A-B pairs, rank 64, alpha=rank.
+- Majestic V3.2 B validated: 210 modules, mixed ranks 16/32, per-module alpha.
+- Both global audio adapters for Majestic loaded to CPU.
+- Both token-refiner adapter sets loaded.
+- Generation proceeded to denoising step 1/4 and began loading transformer block adapters.
+
+This confirms validation and early loading progressed. It does **not** by itself prove full generation completed or that both LoRA deltas produced the expected visual/audio effect. Do not overstate it.
+
+## 6. VDN-inspired sparse attention
+
+- This is an isolated frame-aware sparse attention experiment, **not** a full VDN-H3 port.
+- Launcher: `proto_beta_app.py`; attention implementation: `exp_vdn_sparse_attention.py`.
+- Current `WINDOW_RADIUS = 1`.
+- For each video query tile, route construction keeps:
+  1. all non-video keys (text/audio) dense;
+  2. video keys in the local temporal window;
+  3. first and last video-frame keys as anchors;
+  4. remaining budget selected by pooled Q/K similarity.
+- Token/frame boundaries must come from the actual packed sequence and actual canvas geometry. Do not assume 900 tokens/frame for every resolution. For a 480×480 canvas, the current patch geometry yields 900 tokens/frame.
+- Keep radius 1 as the current baseline. Radius 2 is not established as faster or better.
+- The original `test_app.py` path must remain unchanged by the experimental monkey patch.
+
+## 7. User-tested generation result
+
+User-reported completed T2V result:
+- Resolution: **576×288**
+- Frames: **90**
+- Steps: **4**
+- Runtime: **00:15:52**
+- Sampler: Euler
+- Video shift: 6.0
+- Audio shift: 3.0
+- Turbo: LightX2V Turbo, strength 1.0
+- Style: Mystic V5, strength 0.7
+- VDN window radius: 1
+- CUDA projection row tile: 256
+- Checkpoint: Q4_K
+- User described quality as good (not high).
+
+Do not confuse this with 576×864. The recorded result is 576×288.
+
+Other user-reported observation:
+- Video shift 12.0 took about the same time as 6.0 (~13:25 vs ~13:26) but made fine background details look blurred/skewed. The user's preferred shift is 6.0.
+
+## 8. Projection / performance facts
+
+- The Q4_K FC1 row-tile benchmark on the GTX 1650 used `blocks.0.mlp.fc1.weight`, shape [28672, 5376], with 256 activation tokens.
+- Measured wall times: tile 128 = 0.4434 s; 256 = 0.2524 s; 512 = 0.1479 s; 1024 = 0.1048 s.
+- Tile 1024 was 4.23× faster than tile 128 in that isolated benchmark; peak CUDA allocation 102.8 MB; max absolute output difference about 6.3e-5.
+- This is an isolated projection benchmark, **not** proof of a 4.23× full-video speedup.
+- `TESTS.md` is the detailed profiling/experiment ledger. Consult it before repeating tests.
+- An FP16 projection-matmul experiment failed on the GTX 1650 (slower and produced NaN/Inf); it was reverted. Do not repeat that path without a materially different implementation and explicit reason.
+
+## 9. Repository areas
+
+- `proto_beta_app.py`: current experimental Studio launcher and embedded UI.
+- `test_app.py`: underlying test app / pipeline integration used by the launcher.
+- `exp_vdn_sparse_attention.py`: experimental sparse routing implementation.
+- `engine/h3_turbo_lora_router.py`: independent Turbo and Style adapter routing.
+- `engine/h3_multi_lora.py`: combined independent LoRA application.
+- `engine/h3_larry_pruned_lora.py`: Larry-pruned adapter loader.
+- `engine/h3_majestic_lora.py`: Majestic V3.2 B loader.
+- `engine/h3_mystic_lora.py`: Mystic V5 loader.
+- `TESTS.md`: detailed benchmark and test history.
+- `EXP_VDN_NOTES.md`: earlier VDN experiment design notes.
+
+## 10. Before committing any change
+
+Use this checklist:
+
+- [ ] Confirm active branch and exact launcher/file the user is running.
+- [ ] Fetch the current target file(s); inspect the actual code and existing controls.
+- [ ] Identify dependencies and callers before changing a function or field.
+- [ ] Preserve both LoRA slots and the **SAVE SETTINGS** button.
+- [ ] For settings changes, verify UI → save → reload/restore → request payload → backend → pipeline.
+- [ ] Keep defaults and validation consistent across UI and backend.
+- [ ] Do not impose arbitrary step/frame limits; validate only real model/geometry constraints.
+- [ ] Run focused static/automated checks where available; do not trigger a long generation unless necessary.
+- [ ] Push only the requested scope.
+- [ ] Fetch the pushed file(s) from the same branch and verify the exact result.
+- [ ] State clearly what was verified and what still requires the user's runtime test.
+
+**Current status note:** This document records repository state and user-provided test evidence. It is not a claim that every current feature has just been re-run on the user's PC.
