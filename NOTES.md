@@ -240,3 +240,15 @@ A simple analogy: previously, each frame effectively searched the whole crowd; n
 - The first-run dimension mismatch (74 vs 80) was traced to slicing `optional_count` twice and fixed by using it directly (see section 12).
 - The fix was fetched and verified in the repository, but the corrected version has not yet been confirmed by a successful user runtime run.
 - Next useful evidence: run `proto_beta_app.py` with the same 608×320, 90-frame, 4-step settings as the previous baseline; report elapsed time and whether visual/audio quality is acceptable. Do not call the change a speedup until that comparison is complete.
+
+## 14. Reusable route-allocation diagnostic — 2026-12-11
+
+- Keep one reusable root-level **`debug.py`** for this investigation. Do not create a new one-off debug script for each experiment; extend this file deliberately if another diagnostic is needed.
+- Added and pushed `debug.py`. Run it with the PyCharm Run button from the repository root.
+- It benchmarks only `exp_vdn_sparse_attention.build_frame_aware_route()` using synthetic CUDA Q/K tensors. It does **not** load model weights, start Flask, run a generation, load the native attention DLL, change runtime code/settings, or write files.
+- Default geometry matches the recent T2V comparison: 608×320, 90 displayed frames, 24 FPS, 4-step run geometry, 30% sparse budget, window radius 1. The script derives H3 latent-frame count, video tokens/frame, audio prefix rows, and packed sequence length from those constants.
+- It reports cold route-build time, cached/warm route-build times, peak extra CUDA allocation, major dense route tensor sizes, and the largest CUDA allocation operations from one separate PyTorch profiler pass.
+- The profiler pass is diagnostic and is excluded from the reported route timings. Its overhead must not be treated as generation time.
+- User can change the constants at the top of `debug.py` for a different T2V geometry. Keep output to the single compact JSON record.
+- **Requested result:** run `debug.py` once in the normal `wan_312_triton32` environment and paste the final JSON line. This will show whether route construction itself is expensive and which dense tensors/ops account for allocation pressure before any optimization is attempted.
+- This is a diagnostic script only. No router or generation implementation has been modified, and no speedup is claimed until the measurements are reviewed.
