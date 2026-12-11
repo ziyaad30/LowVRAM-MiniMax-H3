@@ -94,6 +94,26 @@ def main() -> int:
             print(f"[H3 LORA INSPECT] metadata_fields={','.join(sorted(metadata)) or 'none'}")
             print("[H3 LORA INSPECT] RESULT=INSPECTED_ONLY")
             print("[H3 LORA INSPECT] Compatibility and alpha policy are not inferred from filename/metadata.")
+
+            # CPU-only loader smoke: validates the exact adapter schema, then
+            # materializes one transformer block, one refiner block and both
+            # global audio adapters. No model, CUDA, generation or disk writes.
+            from engine.h3_majestic_lora import MajesticV32LoRA
+
+            loader = MajesticV32LoRA(path, strength=1.0)
+            block = loader.load_block("blocks", 0, "cpu")
+            refiner = loader.load_block("token_refiner", 0, "cpu")
+            audio_patch = loader.load_global("audio_patch_proj", "cpu")
+            audio_out = loader.load_global("final_layer.audio_out", "cpu")
+            assert len(block.pairs) == 6 and len(refiner.pairs) == 6
+            assert audio_patch.a.device.type == "cpu"
+            assert audio_out.a.device.type == "cpu"
+            print(
+                "[H3 LORA INSPECT] CPU_SMOKE=PASS "
+                f"transformer_pairs={len(block.pairs)} "
+                f"refiner_pairs={len(refiner.pairs)} global_audio=2 "
+                f"ranks={loader.ranks} alpha_range={loader.alpha_range}"
+            )
             return 0
 
     except Exception as exc:
