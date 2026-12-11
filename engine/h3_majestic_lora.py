@@ -55,6 +55,7 @@ class MajesticGlobalAdapter:
 
 
 class MajesticV32LoRA:
+    supports_token_refiner = True
     """Strict schema validator and one-block-at-a-time Majestic loader."""
 
     def __init__(self, path: str | Path, strength: float = 1.0):
