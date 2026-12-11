@@ -14,12 +14,15 @@ import json
 import statistics
 import time
 
-import torch
-import exp_vdn_sparse_attention as router
-from engine.h3_sparse_native import int8_attention as native
+from pathlib import Path
 
 
 # ----------------------------- CONFIG ---------------------------------
+# "mystic_v5_audit" inspects the local checkpoint without loading CUDA/model weights.
+# Switch to "sparse_attention" to run the existing synthetic CUDA benchmark.
+DIAGNOSTIC_MODE = "mystic_v5_audit"
+LORA_DIRECTORY = Path(r"C:\Users\User\PycharmProjects\pythonProject\models\loras")
+MYSTIC_CHECKPOINT = None  # None = find the single *Mystic*V5*.safetensors file in LORA_DIRECTORY.
 DISPLAY_FRAMES = 90
 FPS = 24
 TEXT_ROWS = 23
@@ -32,6 +35,7 @@ RUN_NATIVE_SELFTEST_ONLY = False  # Set True to verify production 64Q x 32KV val
 
 
 def median_time(fn, runs=WARM_RUNS):
+    import torch
     values = []
     result = None
     for _ in range(runs):
@@ -44,6 +48,9 @@ def median_time(fn, runs=WARM_RUNS):
 
 
 def run_case(tokens_per_frame: int, latent_frames: int, audio_rows: int, video_budget: float) -> dict:
+    import torch
+    import exp_vdn_sparse_attention as router
+    from engine.h3_sparse_native import int8_attention as native
     video_start = TEXT_ROWS + audio_rows
     sequence = video_start + latent_frames * tokens_per_frame
     device = torch.device("cuda")
@@ -127,6 +134,9 @@ def coarsen_kv_32_to_64(route):
     return native.BlockSparseRoute(packed.contiguous(),new_counts.contiguous(),64,64,'absolute')
 
 def run_geometry_case():
+    import torch
+    import exp_vdn_sparse_attention as router
+    from engine.h3_sparse_native import int8_attention as native
     tpf, budget = 225, 0.15
     latent = ((DISPLAY_FRAMES-5)//17)*5+2
     audio = round(DISPLAY_FRAMES/FPS*40.0)*2
@@ -156,7 +166,124 @@ def run_geometry_case():
     torch.cuda.empty_cache()
     return {'tokens_per_frame':tpf,'video_budget':budget,'results':results}
 
+def run_mystic_v5_audit() -> None:
+    """Read-only structural audit of the local MysticXXX_MMH3-V5 checkpoint."""
+    import re
+    from safetensors import safe_open
+
+    if MYSTIC_CHECKPOINT:
+        checkpoint = Path(MYSTIC_CHECKPOINT).expanduser()
+    else:
+        matches = sorted(LORA_DIRECTORY.glob("*Mystic*V5*.safetensors"))
+        if len(matches) != 1:
+            raise RuntimeError(
+                "Expected exactly one *Mystic*V5*.safetensors file in "
+                f"{LORA_DIRECTORY}; found {len(matches)}. Set MYSTIC_CHECKPOINT "
+                "at the top of debug.py to the exact file."
+            )
+        checkpoint = matches[0]
+    if not checkpoint.is_file():
+        raise FileNotFoundError(f"Mystic-V5 checkpoint not found: {checkpoint}")
+
+    hidden, attention, ffn = 5376, 7168, 14336
+    rank_expected, block_count = 16, 50
+    targets = {
+        "attn.qkv_proj": (hidden, attention * 3),
+        "attn.out_proj": (attention, hidden),
+        "mlp.fc1": (hidden, ffn * 2),
+        "mlp.fc2": (ffn, hidden),
+    }
+    globals_ = {
+        "audio_patch_proj": (32, hidden),
+        "final_layer.audio_out": (hidden, 32),
+    }
+    expected = {}
+    for index in range(block_count):
+        prefix = f"diffusion_model.blocks.{index}"
+        for target, (input_width, output_width) in targets.items():
+            base = f"{prefix}.{target}"
+            expected[base + ".lora_A.weight"] = (rank_expected, input_width)
+            expected[base + ".lora_B.weight"] = (output_width, rank_expected)
+    for target, (input_width, output_width) in globals_.items():
+        base = f"diffusion_model.{target}"
+        expected[base + ".lora_A.weight"] = (rank_expected, input_width)
+        expected[base + ".lora_B.weight"] = (output_width, rank_expected)
+
+    with safe_open(str(checkpoint), framework="pt", device="cpu") as f:
+        actual = set(f.keys())
+        metadata = f.metadata() or {}
+        missing = sorted(set(expected) - actual)
+        unexpected = sorted(actual - set(expected))
+        shape_errors = []
+        ranks = set()
+        pair_count = 0
+        for base in sorted({key.rsplit(".lora_", 1)[0] for key in expected}):
+            a_key, b_key = base + ".lora_A.weight", base + ".lora_B.weight"
+            if a_key not in actual or b_key not in actual:
+                continue
+            a_shape = tuple(f.get_slice(a_key).get_shape())
+            b_shape = tuple(f.get_slice(b_key).get_shape())
+            if len(a_shape) == 2:
+                ranks.add(a_shape[0])
+            pair_count += 1
+            if a_shape != expected[a_key]:
+                shape_errors.append({"tensor": a_key, "actual": a_shape, "expected": expected[a_key]})
+            if b_shape != expected[b_key]:
+                shape_errors.append({"tensor": b_key, "actual": b_shape, "expected": expected[b_key]})
+
+    block_ids = set()
+    for key in actual:
+        match = re.match(r"^diffusion_model\.blocks\.(\d+)\.", key)
+        if match:
+            block_ids.add(int(match.group(1)))
+    alpha_metadata = {
+        key: value for key, value in metadata.items()
+        if "alpha" in key.lower() or "rank" in key.lower()
+    }
+    alpha_tensors = sorted(key for key in actual if key.endswith(".alpha"))
+    exact_inventory = not missing and not unexpected and not shape_errors
+    print(json.dumps({
+        "status": "PASS_SCHEMA" if exact_inventory else "MISMATCH",
+        "test": "read-only MysticXXX_MMH3-V5 checkpoint audit",
+        "file": checkpoint.name,
+        "size_gib": round(checkpoint.stat().st_size / (1024 ** 3), 3),
+        "tensor_count": len(actual),
+        "expected_tensor_count": len(expected),
+        "adapter_pairs_found": pair_count,
+        "expected_adapter_pairs": len(expected) // 2,
+        "transformer_blocks_found": len(block_ids),
+        "transformer_block_range": [min(block_ids), max(block_ids)] if block_ids else None,
+        "global_audio_targets_found": [
+            target for target in globals_
+            if f"diffusion_model.{target}.lora_A.weight" in actual
+            and f"diffusion_model.{target}.lora_B.weight" in actual
+        ],
+        "ranks_found": sorted(ranks),
+        "alpha_tensors_found": len(alpha_tensors),
+        "alpha_metadata": alpha_metadata,
+        "missing_keys_first5": missing[:5],
+        "unexpected_keys_first5": unexpected[:5],
+        "shape_errors_first5": shape_errors[:5],
+        "scaling_note": (
+            "No alpha tensors/metadata: loader's alpha=rank=16 assumption is not "
+            "proven by the checkpoint; compare with V5 training/reference implementation."
+            if not alpha_tensors and not alpha_metadata else
+            "Alpha evidence found: compare it with the loader, which currently assumes alpha=rank=16."
+        ),
+        "note": "Metadata and tensor shapes only; no model loading, generation, or file writes."
+    }, separators=(",", ":"), default=list), flush=True)
+
+
 def main() -> None:
+    if DIAGNOSTIC_MODE == "mystic_v5_audit":
+        run_mystic_v5_audit()
+        return
+    if DIAGNOSTIC_MODE != "sparse_attention":
+        raise ValueError(f"Unknown DIAGNOSTIC_MODE: {DIAGNOSTIC_MODE}")
+
+    import torch
+    import exp_vdn_sparse_attention as router
+    from engine.h3_sparse_native import int8_attention as native
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA is required.")
 
