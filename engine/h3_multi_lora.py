@@ -35,13 +35,13 @@ class H3CombinedBlock:
                 block.print_diagnostics = self._print_diagnostics
 
     def add_qkv(self, x, output):
-        for block in (self.turbo_block, self.mystic_block):
+        for block in (self.turbo_block, self.style_block):
             if block is not None:
                 block.add_qkv(x, output)
         return output
 
     def add_linear(self, name, x, output):
-        for block in (self.turbo_block, self.mystic_block):
+        for block in (self.turbo_block, self.style_block):
             if block is not None:
                 block.add_linear(name, x, output)
         return output
