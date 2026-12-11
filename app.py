@@ -107,7 +107,7 @@ def create_app() -> Flask:
             fps = float(data.get("fps", 24.0))
             steps = int(data.get("steps", 4))
             seed = int(data.get("seed", 42))
-            video_shift = float(data.get("video_shift", 12.0))
+            video_shift = float(data.get("video_shift", 6.0))
             audio_shift = float(data.get("audio_shift", 3.0))
             sampler = str(data.get("sampler", "res_multistep"))
             trim_value = data.get("trim_working_set", True)
