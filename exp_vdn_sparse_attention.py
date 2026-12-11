@@ -17,6 +17,65 @@ from engine.h3_sparse_native import int8_attention as native
 # Increase only after exact-route parity and on-device timing are verified.
 ROUTE_QUERY_CHUNK = int(os.environ.get("H3_ROUTE_QUERY_CHUNK", "64"))
 _ROUTE_RUNTIME_REPORTED = False
+_ROUTE_GEOMETRY_CACHE = {}
+_ROUTE_CACHE_MISS_REPORTED = False
+_ROUTE_CACHE_HIT_REPORTED = False
+
+
+def _get_route_geometry(seq, video_start, tokens_per_frame, window_radius, device):
+    """Cache geometry-only tensors; Q/K-dependent scoring remains per call."""
+    global _ROUTE_CACHE_MISS_REPORTED, _ROUTE_CACHE_HIT_REPORTED
+    qt, kt = 64, 32
+    nq, nk = math.ceil(seq / qt), math.ceil(seq / kt)
+    q0, k0 = math.ceil(video_start / qt), math.ceil(video_start / kt)
+    nframes = (seq - video_start) // tokens_per_frame
+    cache_key = (
+        device.type, device.index, seq, video_start,
+        tokens_per_frame, window_radius,
+    )
+    cached = _ROUTE_GEOMETRY_CACHE.get(cache_key)
+    if cached is not None:
+        if not _ROUTE_CACHE_HIT_REPORTED:
+            print(
+                f"[H3 ROUTE] geometry cache HIT; entries={len(_ROUTE_GEOMETRY_CACHE)}",
+                flush=True,
+            )
+            _ROUTE_CACHE_HIT_REPORTED = True
+        return nq, nk, q0, k0, nk - k0, *cached
+
+    key_ids = torch.arange(k0, nk, device=device, dtype=torch.long)
+    key_lo = key_ids * kt
+    key_hi = torch.minimum(key_lo + kt, torch.tensor(seq, device=device))
+    frame_ids = torch.arange(nframes, device=device, dtype=torch.long)
+    frame_lo = video_start + frame_ids * tokens_per_frame
+    frame_hi = frame_lo + tokens_per_frame
+    key_frame_overlap = (
+        (key_lo[:, None] < frame_hi[None, :])
+        & (key_hi[:, None] > frame_lo[None, :])
+    )
+
+    query_ids = torch.arange(q0, nq, device=device, dtype=torch.long)
+    query_lo = query_ids * qt
+    query_hi = torch.minimum(query_lo + qt, torch.tensor(seq, device=device))
+    q_first = torch.div(query_lo - video_start, tokens_per_frame, rounding_mode="floor").clamp(0, nframes - 1)
+    q_last = torch.div(query_hi - 1 - video_start, tokens_per_frame, rounding_mode="floor").clamp(0, nframes - 1)
+    local_first = (q_first - window_radius).clamp(0, nframes - 1)
+    local_last = (q_last + window_radius).clamp(0, nframes - 1)
+    local_lo = video_start + local_first * tokens_per_frame
+    local_hi = video_start + (local_last + 1) * tokens_per_frame
+    local_keys = (key_lo[None, :] < local_hi[:, None]) & (key_hi[None, :] > local_lo[:, None])
+    mandatory = local_keys | key_frame_overlap[:, 0][None, :] | key_frame_overlap[:, -1][None, :]
+    mandatory_count = mandatory.sum(-1)
+    cached = (key_ids, mandatory, mandatory_count)
+    _ROUTE_GEOMETRY_CACHE[cache_key] = cached
+    if not _ROUTE_CACHE_MISS_REPORTED:
+        print(
+            f"[H3 ROUTE] geometry cache MISS; built reusable masks; "
+            f"entries={len(_ROUTE_GEOMETRY_CACHE)}",
+            flush=True,
+        )
+        _ROUTE_CACHE_MISS_REPORTED = True
+    return nq, nk, q0, k0, nk - k0, *cached
 
 
 def build_frame_aware_route(
@@ -61,16 +120,9 @@ def build_frame_aware_route(
             f"tokens_per_frame={tokens_per_frame}; refusing guessed frame boundaries."
         )
 
-    nframes = video_tokens // tokens_per_frame
-    nq, nk = math.ceil(seq / qt), math.ceil(seq / kt)
-    q0, k0 = math.ceil(video_start / qt), math.ceil(video_start / kt)
-    nvideo_keys = nk - k0
-    if nvideo_keys <= 1 or float(video_budget) >= 1.0:
-        dense = torch.arange(nk, device=q.device, dtype=torch.int32)
-        delta = torch.cat((dense[:1], dense[1:] - dense[:-1]))
-        idx = delta.view(1, 1, 1, -1).expand(b, heads, nq, -1).contiguous()
-        counts = torch.full((b, heads, nq), nk, device=q.device, dtype=torch.int32)
-        return native.BlockSparseRoute(idx, counts, qt, kt, "delta")
+    nq, nk, q0, k0, nvideo_keys, key_ids, mandatory, cached_mandatory_count = (
+        _get_route_geometry(seq, video_start, tokens_per_frame, window_radius, q.device)
+    )
 
     # Match the existing router's pooled similarity calculation.
     def mean_pool(x, tile):
@@ -90,35 +142,6 @@ def build_frame_aware_route(
     # small query chunk instead of materializing the full Q_video x K_video matrix.
     # Chunking changes memory use, not the candidate set or routing decisions.
 
-    # Every video key tile is represented by its token interval. This handles
-    # frame boundaries that do not line up with the 32-token key tile size.
-    key_ids = torch.arange(k0, nk, device=q.device, dtype=torch.long)
-    key_lo = key_ids * kt
-    key_hi = torch.minimum(key_lo + kt, torch.tensor(seq, device=q.device))
-    frame_ids = torch.arange(nframes, device=q.device, dtype=torch.long)
-    frame_lo = video_start + frame_ids * tokens_per_frame
-    frame_hi = frame_lo + tokens_per_frame
-    key_frame_overlap = (
-        (key_lo[:, None] < frame_hi[None, :])
-        & (key_hi[:, None] > frame_lo[None, :])
-    )
-
-    # Query tiles are also mapped by token interval, not assumed to be frame aligned.
-    query_ids = torch.arange(q0, nq, device=q.device, dtype=torch.long)
-    query_lo = query_ids * qt
-    query_hi = torch.minimum(query_lo + qt, torch.tensor(seq, device=q.device))
-    q_first = torch.div(query_lo - video_start, tokens_per_frame, rounding_mode="floor").clamp(0, nframes - 1)
-    q_last = torch.div(query_hi - 1 - video_start, tokens_per_frame, rounding_mode="floor").clamp(0, nframes - 1)
-    local_first = (q_first - window_radius).clamp(0, nframes - 1)
-    local_last = (q_last + window_radius).clamp(0, nframes - 1)
-    local_lo = video_start + local_first * tokens_per_frame
-    local_hi = video_start + (local_last + 1) * tokens_per_frame
-
-    local_keys = (key_lo[None, :] < local_hi[:, None]) & (key_hi[None, :] > local_lo[:, None])
-    first_anchor = key_frame_overlap[:, 0]
-    last_anchor = key_frame_overlap[:, -1]
-    mandatory = local_keys | first_anchor[None, :] | last_anchor[None, :]
-
     target_keep = max(1, min(nvideo_keys, math.ceil(float(video_budget) * nvideo_keys)))
     # Routing decisions are per batch and attention head because pooled Q/K
     # similarity differs across heads. Expand the geometric mandatory mask to
@@ -126,7 +149,9 @@ def build_frame_aware_route(
     mandatory_bh = mandatory.view(1, 1, *mandatory.shape).expand(
         b, heads, -1, -1
     )
-    mandatory_count = mandatory_bh.sum(-1)
+    mandatory_count = cached_mandatory_count.view(1, 1, -1).expand(
+        b, heads, -1
+    )
     optional_count = (target_keep - mandatory_count).clamp(min=0, max=nvideo_keys)
     max_optional = int(optional_count.max().item())
     optional = torch.zeros(
