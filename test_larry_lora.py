@@ -128,6 +128,8 @@ def main() -> int:
                 or (scope == "token_refiner.blocks" and index >= TOKEN_REFINER_BLOCKS)
                 or scope not in ("blocks", "token_refiner.blocks")
             ]
+            adaln_extra_pairs = [p for p in extra_pairs if "adaln_proj" in p or "time_embed" in p]
+            unsupported_extra_pairs = [p for p in extra_pairs if p not in adaln_extra_pairs]
             incomplete_pairs = sum(
                 1 for pair in pairs.values()
                 if set(pair) != {"A", "B"}
@@ -138,7 +140,7 @@ def main() -> int:
             print(f"[LARRY TEST] required_projection_pairs={len(required)}/{expected_count}")
             print(f"[LARRY TEST] ranks={sorted(ranks)} alpha_tensors={alpha_present}")
             print(f"[LARRY TEST] adaln_or_time_embedding_tensors={len(adaln_keys)}")
-            print(f"[LARRY TEST] additional_targets={len(extra_pairs)} incomplete_pairs={incomplete_pairs}")
+            print(f"[LARRY TEST] additional_targets={len(extra_pairs)} adaln_pairs={len(adaln_extra_pairs)} other_extra_pairs={len(unsupported_extra_pairs)} incomplete_pairs={incomplete_pairs}")
 
             # Larry's published files use alpha=rank when alpha tensors are absent.
             if not alpha_keys:
@@ -154,11 +156,13 @@ def main() -> int:
                 print("[LARRY TEST] missing_examples=" + " | ".join(missing[:4]))
             if bad_shapes:
                 print("[LARRY TEST] shape_errors=" + " | ".join(bad_shapes[:4]))
-            if extra_pairs:
-                print("[LARRY TEST] extra_target_examples=" + " | ".join(extra_pairs[:4]))
+            if unsupported_extra_pairs:
+                print("[LARRY TEST] unsupported_target_examples=" + " | ".join(unsupported_extra_pairs[:4]))
 
-            if len(required) == expected_count and not bad_shapes and not incomplete_pairs:
+            if (len(required) == expected_count and not bad_shapes
+                    and not incomplete_pairs and not unsupported_extra_pairs):
                 print("[LARRY TEST] RESULT=PROJECTION_CORE_COMPATIBLE")
+                print("[LARRY TEST] AdaLN extras are outside the current pruned GGUF adapter path.")
                 print("[LARRY TEST] Next: add a separate streaming Larry adapter; keep ComfyUI loader unchanged.")
                 return 0
 
