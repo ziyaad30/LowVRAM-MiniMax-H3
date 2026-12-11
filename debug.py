@@ -109,6 +109,56 @@ def run_case(tokens_per_frame: int, latent_frames: int, audio_rows: int, video_b
     return result
 
 
+def coarsen_kv_32_to_64(route):
+    absolute = route.to_absolute()
+    indices = absolute.indices.to(torch.int64)
+    counts = absolute.counts.to(torch.int64)
+    b, h, nq, slots = indices.shape
+    old_tiles = int(route.indices.shape[-1])
+    new_tiles = (old_tiles + 1) // 2
+    live = torch.arange(slots, device=indices.device).view(1,1,1,-1) < counts.unsqueeze(-1)
+    selected = torch.zeros((b,h,nq,new_tiles), dtype=torch.bool, device=indices.device)
+    selected.scatter_(-1, (indices // 2).clamp(0,new_tiles-1), live)
+    candidates = torch.arange(new_tiles, dtype=torch.int32, device=indices.device)
+    packed = torch.where(selected, candidates.view(1,1,1,-1), torch.full((),new_tiles,dtype=torch.int32,device=indices.device)).sort(-1).values
+    new_counts = selected.sum(-1,dtype=torch.int32)
+    return native.BlockSparseRoute(packed.contiguous(),new_counts.contiguous(),64,64,'absolute')
+
+def run_geometry_case():
+    tpf, budget = 225, 0.15
+    latent = ((DISPLAY_FRAMES-5)//17)*5+2
+    audio = round(DISPLAY_FRAMES/FPS*40.0)*2
+    video_start = TEXT_ROWS + audio
+    sequence = video_start + latent*tpf
+    q = torch.randn((1,56,sequence,128),device='cuda',dtype=torch.float32)
+    k, v = torch.randn_like(q), torch.randn_like(q)
+    route32 = router.build_frame_aware_route(q,k,video_start=video_start,tokens_per_frame=tpf,video_budget=budget,window_radius=WINDOW_RADIUS)
+    carrier = native.prequantize_int8_attention(q,k,v,cta_k=64)
+    def bench(route,label):
+        native.block_sparse_int8_attention_from_prequantized(carrier,route,output_layout=native.OUTPUT_NHD,validate_geometry=True)
+        torch.cuda.synchronize()
+        _, times = median_time(lambda: native.block_sparse_int8_attention_from_prequantized(carrier,route,output_layout=native.OUTPUT_NHD,validate_geometry=True))
+        return {'geometry':label,'median_s':round(statistics.median(times),4),'runs_s':times,'route_slots':int(route.counts.float().mean().item())}
+    results = [bench(route32,'64Qx32KV')]
+    route64 = coarsen_kv_32_to_64(route32)
+    from engine.h3_sparse_native import selftest
+    for qt,kt in ((64,64),(128,64)):
+        try:
+            available = bool(selftest.sparse_geometry_check(qt,kt,q.device))
+            if not available:
+                results.append({'geometry':f'{qt}Qx{kt}KV','available':False})
+                continue
+            candidate = route64 if qt == 64 else native._coarsen_64q_route_to_128q(route64,(sequence+63)//64)
+            item = bench(candidate,f'{qt}Qx{kt}KV')
+            item['available'] = True
+            results.append(item)
+        except Exception as exc:
+            results.append({'geometry':f'{qt}Qx{kt}KV','available':False,'reason':type(exc).__name__})
+    del carrier,route32,route64,q,k,v
+    torch.cuda.synchronize()
+    torch.cuda.empty_cache()
+    return {'tokens_per_frame':tpf,'video_budget':budget,'results':results}
+
 def main() -> None:
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA is required.")
@@ -124,6 +174,7 @@ def main() -> None:
             router._ROUTE_CACHE_HIT_REPORTED = False
             cases.append(run_case(tokens_per_frame, latent_frames, audio_rows, video_budget))
 
+    geometry_sweep = run_geometry_case()
     print(json.dumps({
         "status": "PASS",
         "test": "synthetic H3 route + INT8 quantization + native sparse attention",
@@ -135,6 +186,7 @@ def main() -> None:
         "video_budgets": VIDEO_BUDGETS,
         "warm_runs": WARM_RUNS,
         "cases": cases,
+        "native_geometry_sweep": geometry_sweep,
         "note": "Synthetic timings isolate stages; not end-to-end generation timings.",
     }, separators=(",", ":")), flush=True)
 
