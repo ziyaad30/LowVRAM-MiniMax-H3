@@ -286,3 +286,10 @@ A simple analogy: previously, each frame effectively searched the whole crowd; n
 - 32KV route entries are unioned in pairs to form 64KV entries; this preserves selected keys but may add keys. 128Q routes union adjacent 64Q query rows. Candidate geometries run only if the native device self-test passes.
 - Diagnostic only: no production router, attention geometry, UI, or budget changes. A coarser geometry may reduce loop overhead but increase attended keys.
 - The user's actual 15% video test remains important for quality validation; synthetic timing cannot establish a safe default.
+
+
+## 18. Geometry diagnostic validation fix (2026-12-11)
+
+- The first geometry diagnostic incorrectly passed `validate_geometry=True`. That invokes `_runtime_sparse_route`, which imports `engine.h3_sparse_native.selftest`; this repository does not contain `selftest.py`, so the benchmark failed before reaching the native kernel.
+- Corrected both warm-up and timed benchmark calls in `debug.py` to `validate_geometry=False`, matching the existing production adapter. The known production geometry is exercised directly; candidate geometries are tested by the native call itself and errors are reported per candidate.
+- No production files changed. This corrects the diagnostic only; it does not implement the missing optional geometry self-test module.
