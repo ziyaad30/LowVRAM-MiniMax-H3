@@ -134,7 +134,10 @@ def build_frame_aware_route(
         _get_route_geometry(seq, video_start, tokens_per_frame, window_radius, q.device)
     )
 
-    # Match the existing router's pooled similarity calculation.
+    # Score a bounded set of evenly spaced frame representatives instead of
+    # every query tile against every video-key tile. The candidate count is
+    # independent of clip length, so routing similarity work grows linearly
+    # with the number of query tiles.
     def mean_pool(x, tile):
         full, rem = divmod(x.shape[-2], tile)
         parts = []
@@ -148,14 +151,7 @@ def build_frame_aware_route(
         return parts[0] if len(parts) == 1 else torch.cat(parts, -2)
 
     qs, ks = mean_pool(q, qt), mean_pool(k, kt)
-    # Score every query/key pair exactly, but bound the score tensor to a
-    # small query chunk instead of materializing the full Q_video x K_video matrix.
-    # Chunking changes memory use, not the candidate set or routing decisions.
-
     target_keep = max(1, min(nvideo_keys, math.ceil(float(video_budget) * nvideo_keys)))
-    # Routing decisions are per batch and attention head because pooled Q/K
-    # similarity differs across heads. Expand the geometric mandatory mask to
-    # [B,H,Q_video,K_video] before top-k scatter.
     mandatory_bh = mandatory.view(1, 1, *mandatory.shape).expand(
         b, heads, -1, -1
     )
@@ -169,26 +165,66 @@ def build_frame_aware_route(
         device=q.device, dtype=torch.bool,
     )
     if max_optional:
-        top_k = min(max_optional, nvideo_keys)
-        ranks = torch.arange(top_k, device=q.device)
-        video_queries = qs[:, :, q0:, :]
-        video_keys_t = ks[:, :, k0:, :].transpose(-1, -2)
-        for q_begin in range(0, video_queries.shape[-2], query_chunk):
-            q_end = min(q_begin + query_chunk, video_queries.shape[-2])
-            scores = torch.matmul(
-                video_queries[:, :, q_begin:q_end, :], video_keys_t
+        nframes = video_tokens // tokens_per_frame
+        sample_count = min(16, nframes)
+        if sample_count == 1:
+            sample_frames = [0]
+        else:
+            sample_frames = sorted({
+                round(i * (nframes - 1) / (sample_count - 1))
+                for i in range(sample_count)
+            })
+        sample_count = len(sample_frames)
+        frame_topk = min(8, sample_count)
+        max_tiles_per_frame = math.ceil((tokens_per_frame + kt - 1) / kt)
+        tile_offsets = torch.arange(max_tiles_per_frame, device=q.device, dtype=torch.long)
+        frame_tile_rows = []
+        frame_key_rows = []
+        for frame_id in sample_frames:
+            frame_lo = video_start + frame_id * tokens_per_frame
+            frame_hi = frame_lo + tokens_per_frame
+            key_lo = max(k0, frame_lo // kt)
+            key_hi = min(nk, math.ceil(frame_hi / kt))
+            if key_hi <= key_lo:
+                raise RuntimeError("A sampled frame has no overlapping video key tiles.")
+            frame_key_rows.append(ks[..., key_lo:key_hi, :].mean(-2))
+            tile_ids = key_lo + tile_offsets
+            tile_ids = torch.where(
+                tile_ids < key_hi, tile_ids - k0,
+                torch.full_like(tile_ids, nvideo_keys),
             )
-            chunk_mandatory = mandatory_bh[:, :, q_begin:q_end, :]
-            scores.masked_fill_(chunk_mandatory, -torch.inf)
-            _top_scores, top_ids = torch.topk(scores, k=top_k, dim=-1)
-            valid = ranks.view(1, 1, 1, -1) < optional_count[
-                :, :, q_begin:q_end
-            ].unsqueeze(-1)
-            optional[:, :, q_begin:q_end, :].scatter_(
-                -1, top_ids, valid.expand(b, heads, -1, -1)
-            )
-            del scores, _top_scores, top_ids
+            frame_tile_rows.append(tile_ids)
+        sampled_frame_keys = torch.stack(frame_key_rows, dim=-2)
+        sampled_frame_tiles = torch.stack(frame_tile_rows, dim=0)
 
+        video_queries = qs[:, :, q0:, :]
+        frame_scores = torch.matmul(
+            video_queries, sampled_frame_keys.transpose(-1, -2)
+        )
+        top_ids = torch.topk(frame_scores, k=frame_topk, dim=-1).indices
+        frame_ranks = torch.arange(
+            frame_topk, device=q.device, dtype=torch.long
+        ).view(1, 1, 1, frame_topk, 1)
+        selected_tiles = sampled_frame_tiles[top_ids]
+        valid_tiles = (
+            (frame_ranks < torch.div(
+                optional_count[:, :, q0:] + max_tiles_per_frame - 1,
+                max_tiles_per_frame,
+                rounding_mode="floor",
+            ).clamp(max=frame_topk).unsqueeze(-1).unsqueeze(-1))
+            & (selected_tiles < nvideo_keys)
+        )
+        flat_ids = selected_tiles.reshape(b, heads, nq - q0, -1)
+        flat_valid = valid_tiles.reshape(b, heads, nq - q0, -1)
+        optional_counts = torch.zeros(
+            (b, heads, nq - q0, nvideo_keys),
+            device=q.device, dtype=torch.int32,
+        )
+        optional_counts.scatter_add_(
+            -1, flat_ids.clamp(max=nvideo_keys - 1),
+            flat_valid.to(torch.int32),
+        )
+        optional = optional_counts > 0
     keep_video = mandatory_bh | optional
     # Non-video keys remain dense, preserving text/audio and the partial tile
     # immediately before the video segment, exactly like the existing route.
