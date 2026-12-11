@@ -136,9 +136,9 @@ def run_geometry_case():
     route32 = router.build_frame_aware_route(q,k,video_start=video_start,tokens_per_frame=tpf,video_budget=budget,window_radius=WINDOW_RADIUS)
     carrier = native.prequantize_int8_attention(q,k,v,cta_k=64)
     def bench(route,label):
-        native.block_sparse_int8_attention_from_prequantized(carrier,route,output_layout=native.OUTPUT_NHD,validate_geometry=True)
+        native.block_sparse_int8_attention_from_prequantized(carrier,route,output_layout=native.OUTPUT_NHD,validate_geometry=False)
         torch.cuda.synchronize()
-        _, times = median_time(lambda: native.block_sparse_int8_attention_from_prequantized(carrier,route,output_layout=native.OUTPUT_NHD,validate_geometry=True))
+        _, times = median_time(lambda: native.block_sparse_int8_attention_from_prequantized(carrier,route,output_layout=native.OUTPUT_NHD,validate_geometry=False))
         return {'geometry':label,'median_s':round(statistics.median(times),4),'runs_s':times,'route_slots':int(route.counts.float().mean().item())}
     results = [bench(route32,'64Qx32KV')]
     route64 = coarsen_kv_32_to_64(route32)
