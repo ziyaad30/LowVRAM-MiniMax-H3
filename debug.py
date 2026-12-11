@@ -18,7 +18,7 @@ from engine.h3_mystic_lora import GLOBALS, NUM_BLOCKS, RANK, TARGETS
 
 # ----------------------------- CONFIG ---------------------------------
 LORA_DIRECTORY = Path(r"C:\Users\User\PycharmProjects\pythonProject\models\loras")
-MYSTIC_CHECKPOINT = None  # Set to an exact path to bypass automatic discovery.
+MYSTIC_CHECKPOINT = Path(r"C:\Users\User\PycharmProjects\pythonProject\models\loras\Mystic-V5.safetensors")
 # ----------------------------------------------------------------------
 
 
