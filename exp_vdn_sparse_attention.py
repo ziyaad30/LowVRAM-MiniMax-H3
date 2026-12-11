@@ -8,9 +8,14 @@ the existing pooled Q/K top-k router.
 from __future__ import annotations
 
 import math
+import os
 import torch
 
 from engine.h3_sparse_native import int8_attention as native
+
+
+# Increase only after exact-route parity and on-device timing are verified.
+ROUTE_QUERY_CHUNK = int(os.environ.get("H3_ROUTE_QUERY_CHUNK", "64"))
 
 
 def build_frame_aware_route(
@@ -21,6 +26,7 @@ def build_frame_aware_route(
     tokens_per_frame: int,
     video_budget: float,
     window_radius: int = 1,
+    query_chunk: int | None = None,
 ):
     """Build the native delta-encoded route for [B,H,S,D] Q/K tensors."""
     if q.ndim != 4 or q.shape != k.shape:
@@ -36,6 +42,12 @@ def build_frame_aware_route(
         raise ValueError("window_radius must be a non-negative integer.")
     if not math.isfinite(float(video_budget)) or not 0.05 <= float(video_budget) <= 1.0:
         raise ValueError("video_budget must be between 0.05 and 1.0.")
+
+    if query_chunk is None:
+        query_chunk = ROUTE_QUERY_CHUNK
+    if isinstance(query_chunk, bool) or int(query_chunk) != query_chunk or not 1 <= int(query_chunk) <= 128:
+        raise ValueError("query_chunk must be an integer from 1 to 128.")
+    query_chunk = int(query_chunk)
 
     qt, kt = 64, 32
     video_start = int(video_start)
@@ -76,7 +88,6 @@ def build_frame_aware_route(
     # Score every query/key pair exactly, but bound the score tensor to a
     # small query chunk instead of materializing the full Q_video x K_video matrix.
     # Chunking changes memory use, not the candidate set or routing decisions.
-    query_chunk = 16
 
     # Every video key tile is represented by its token interval. This handles
     # frame boundaries that do not line up with the 32-token key tile size.
