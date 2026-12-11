@@ -48,7 +48,6 @@ class H3LarryPrunedTurboLoRA(H3ComfyTurboLoRA):
                                 f"Invalid Larry LoRA B shape: {b_key}={b_shape}, "
                                 f"expected {(output_width, a_shape[0])}"
                             )
-                        self._rank_seen.add(a_shape[0]) if hasattr(self, "_rank_seen") else None
 
             missing = sorted(expected - actual)
             unexpected = sorted(actual - expected)
