@@ -17,25 +17,6 @@ import torch
 from exp_vdn_sparse_attention import build_frame_aware_route
 
 
-def timed_route(q, k, *, video_start, tokens_per_frame, frames, budget, chunk):
-    samples = []
-    result = None
-    for _ in range(3):
-        torch.cuda.synchronize()
-        start = time.perf_counter()
-        result = build_frame_aware_route(
-            q, k,
-            video_start=video_start,
-            tokens_per_frame=tokens_per_frame,
-            video_budget=budget,
-            window_radius=1,
-            query_chunk=chunk,
-        )
-        torch.cuda.synchronize()
-        samples.append(time.perf_counter() - start)
-    return result, statistics.median(samples)
-
-
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--frames", type=int, default=90)
