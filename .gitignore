@@ -7,3 +7,5 @@ venv/
 output/
 models/
 *.log
+.idea/
+debug_vae_output/
