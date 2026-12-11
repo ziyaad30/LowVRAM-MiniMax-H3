@@ -4,7 +4,6 @@ from __future__ import annotations
 
 class H3NoOpBlock:
     """No-op adapter for scopes absent from a particular checkpoint."""
-
     print_diagnostics = False
 
     @staticmethod
@@ -17,7 +16,7 @@ class H3NoOpBlock:
 
 
 class H3CombinedBlock:
-    """Adds Turbo and Mystic deltas to the same streamed H3 projections."""
+    """Adds two adapter deltas to the same streamed H3 projections."""
 
     def __init__(self, turbo_block=None, mystic_block=None):
         self.turbo_block = turbo_block
@@ -48,8 +47,20 @@ class H3CombinedBlock:
         return output
 
 
+class H3CombinedGlobal:
+    """Compose global audio adapter deltas without merging their weights."""
+
+    def __init__(self, *adapters):
+        self.adapters = tuple(adapter for adapter in adapters if adapter is not None)
+
+    def add(self, x, output):
+        for adapter in self.adapters:
+            adapter.add(x, output)
+        return output
+
+
 class H3CombinedLoRA:
-    """Loads only the active block's factors and composes global audio adapters."""
+    """Loads active block factors and composes global audio adapters."""
 
     def __init__(self, turbo, mystic):
         if turbo is None and mystic is None:
@@ -77,9 +88,15 @@ class H3CombinedLoRA:
         return H3CombinedBlock(turbo_block, mystic_block)
 
     def load_global(self, target, device="cpu"):
-        if self.mystic is None:
+        adapters = []
+        for adapter in (self.turbo, self.mystic):
+            if adapter is not None and callable(getattr(adapter, "load_global", None)):
+                value = adapter.load_global(target, device)
+                if value is not None:
+                    adapters.append(value)
+        if not adapters:
             return None
-        return self.mystic.load_global(target, device)
+        return adapters[0] if len(adapters) == 1 else H3CombinedGlobal(*adapters)
 
     def summary(self):
         adapters = {}
