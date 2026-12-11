@@ -251,7 +251,7 @@ def _run_test(prompt: str, seed: int, budget: float, cuda_row_tile: int,
             sparse_video_budget=budget, sparse_video_budget_fixed=True,
             profile_transformer=True, cuda_row_tile=cuda_row_tile,
             use_triton_attention=False, trim_working_set=True,
-            trim_interval_blocks=10, keep_hidden_on_cuda=False,
+            trim_interval_blocks=10, keep_hidden_on_cuda=True,
             progress_callback=on_progress, stage_callback=on_stage,
         )
         wall = time.perf_counter() - started
