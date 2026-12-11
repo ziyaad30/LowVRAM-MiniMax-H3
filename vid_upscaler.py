@@ -114,7 +114,7 @@ PAGE=r"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="
 .start{width:100%;border:0;border-radius:12px;padding:14px;margin-top:22px;background:linear-gradient(100deg,#8b7cff,#59d7d0);color:#07101d;font-size:14px;font-weight:900;cursor:pointer}.start:disabled{opacity:.45;cursor:not-allowed}
 .status{display:flex;align-items:center;justify-content:space-between;gap:10px}.pill{border:1px solid var(--line);border-radius:99px;padding:5px 10px;color:var(--cyan);font-size:11px;font-weight:800}.statusline{color:var(--muted);font-size:13px;margin:18px 0}.bar{height:9px;background:#0a1120;border-radius:99px;overflow:hidden;border:1px solid #27334b}.fill{height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--cyan));border-radius:99px;transition:width .3s}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:18px}.stat{background:#0d1527;border:1px solid var(--line);border-radius:12px;padding:12px}.stat span{display:block;color:var(--muted);font-size:11px}.stat b{font-size:18px;font-variant-numeric:tabular-nums}
-.error{color:#ff9aab;font-size:12px;white-space:pre-wrap;margin-top:15px}.result{display:none;margin-top:18px;padding:15px;border:1px solid #28645f;background:#102a2b;border-radius:13px}.result a{color:var(--cyan);font-weight:800;text-decoration:none}.hint{color:var(--muted);font-size:12px;margin-top:20px}.cancel{display:none;width:100%;margin-top:10px;background:transparent;border:1px solid #7d4356;color:#ff9aab;border-radius:10px;padding:10px;cursor:pointer}
+.error{color:#ff9aab;font-size:12px;white-space:pre-wrap;margin-top:15px}.result{display:none;margin-top:18px;padding:15px;border:1px solid #28645f;background:#102a2b;border-radius:13px}.result a{color:var(--cyan);font-weight:800;text-decoration:none}.result video{display:block;width:100%;max-height:520px;margin-top:14px;background:#05080e;border:1px solid var(--line);border-radius:10px}.hint{color:var(--muted);font-size:12px;margin-top:20px}.cancel{display:none;width:100%;margin-top:10px;background:transparent;border:1px solid #7d4356;color:#ff9aab;border-radius:10px;padding:10px;cursor:pointer}
 @media(max-width:760px){.grid{grid-template-columns:1fr}.wrap{padding:25px 14px}.panel{padding:19px}}
 </style></head><body><main class="wrap"><header class="top"><div class="logo">V</div><div><div class="eyebrow">LOW-VRAM TOOLKIT</div><h1>Video Restore Studio</h1><p>Face restoration and 2× video upscaling</p></div></header>
 <div class="grid"><section class="panel"><h2>1. Choose your video</h2><p class="sub">Select a source video from your computer.</p>
@@ -126,7 +126,7 @@ PAGE=r"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="
 <div class="statusline" id="status">Waiting for a video…</div><div class="bar"><div class="fill" id="fill"></div></div>
 <div class="stats"><div class="stat"><span>PROGRESS</span><b id="progress">0%</b></div><div class="stat"><span>ELAPSED</span><b id="elapsed">00:00</b></div><div class="stat"><span>ETA</span><b id="eta">—</b></div></div>
 <div class="stats"><div class="stat"><span>FRAMES</span><b id="frames">0 / 0</b></div><div class="stat"><span>SPEED</span><b id="fps">—</b></div><div class="stat"><span>DEVICE</span><b>{{ device }}</b></div></div>
-<div class="error" id="error"></div><div class="result" id="result"><b>✓ Your video is ready</b><p id="resultname" style="margin:6px 0 12px;color:#b7c9d0;font-size:12px"></p><a id="download" href="#">Download restored video →</a></div>
+<div class="error" id="error"></div><div class="result" id="result"><b>✓ Your video is ready</b><p id="resultname" style="margin:6px 0 12px;color:#b7c9d0;font-size:12px"></p><video id="preview" controls playsinline preload="metadata"></video></div>
 <button class="cancel" id="cancel">CANCEL JOB</button></section></div></main>
 <script>
 const el=id=>document.getElementById(id);
@@ -139,7 +139,7 @@ dz.addEventListener("dragleave",()=>{dz.style.borderColor=""});
 dz.addEventListener("drop",e=>{e.preventDefault();dz.style.borderColor="";if(e.dataTransfer.files.length){el("video").files=e.dataTransfer.files;el("video").dispatchEvent(new Event("change"))}});
 el("form").addEventListener("submit",async e=>{e.preventDefault();if(!el("video").files.length)return;el("start").disabled=true;el("error").textContent="";el("result").style.display="none";el("cancel").style.display="block";el("pill").textContent="STARTING";try{let r=await fetch("/start",{method:"POST",body:new FormData(e.target)}),d=await r.json();if(!r.ok)throw Error(d.error||"Could not start");if(poller)clearInterval(poller);poller=setInterval(refresh,900);refresh()}catch(err){el("error").textContent=err.message;el("start").disabled=false;el("cancel").style.display="none"}});
 el("cancel").onclick=async()=>{await fetch("/cancel",{method:"POST"});el("cancel").disabled=true;el("status").textContent="Cancelling after current frame…"};
-async function refresh(){try{let j=await (await fetch("/status")).json();el("status").textContent=j.status;el("pill").textContent=j.running?"RUNNING":(j.error?"ERROR":(j.output?"DONE":"READY"));el("fill").style.width=(j.progress||0)+"%";el("progress").textContent=(j.progress||0)+"%";el("elapsed").textContent=fmt(j.elapsed);el("eta").textContent=j.eta==null?"—":fmt(j.eta);el("frames").textContent=(j.current||0)+" / "+(j.total||0);el("fps").textContent=j.fps?j.fps+" fps":"—";el("error").textContent=j.error||"";if(j.output){el("result").style.display="block";el("resultname").textContent=j.output;el("download").href="/download/"+encodeURIComponent(j.output)}if(!j.running){el("start").disabled=false;el("cancel").style.display="none";el("cancel").disabled=false;if(poller){clearInterval(poller);poller=null}}}catch(e){}}
+async function refresh(){try{let j=await (await fetch("/status")).json();el("status").textContent=j.status;el("pill").textContent=j.running?"RUNNING":(j.error?"ERROR":(j.output?"DONE":"READY"));el("fill").style.width=(j.progress||0)+"%";el("progress").textContent=(j.progress||0)+"%";el("elapsed").textContent=fmt(j.elapsed);el("eta").textContent=j.eta==null?"—":fmt(j.eta);el("frames").textContent=(j.current||0)+" / "+(j.total||0);el("fps").textContent=j.fps?j.fps+" fps":"—";el("error").textContent=j.error||"";if(j.output){el("result").style.display="block";el("resultname").textContent=j.output;if(el("preview").dataset.filename!==j.output){el("preview").dataset.filename=j.output;el("preview").src="/play/"+encodeURIComponent(j.output);el("preview").load()}}if(!j.running){el("start").disabled=false;el("cancel").style.display="none";el("cancel").disabled=false;if(poller){clearInterval(poller);poller=null}}}catch(e){}}
 </script></body></html>"""
 
 @app.get("/")
@@ -173,11 +173,12 @@ def cancel():
         if JOB["running"]: JOB["cancel"]=True
     return jsonify(ok=True)
 
-@app.get("/download/<path:filename>")
-def download_file(filename):
+@app.get("/play/<path:filename>")
+def play_file(filename):
     path=(OUTPUTS/secure_filename(filename)).resolve()
     if path.parent!=OUTPUTS.resolve() or not path.is_file(): return "File not found",404
-    return send_file(path,as_attachment=True,download_name=path.name)
+    # conditional=True enables HTTP byte-range requests for seeking in the browser player.
+    return send_file(path,mimetype="video/mp4",as_attachment=False,download_name=path.name,conditional=True,max_age=0)
 
 if __name__=="__main__":
     print("Video Restore Studio: http://127.0.0.1:7861")
