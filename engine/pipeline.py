@@ -213,8 +213,8 @@ class H3Pipeline:
         turbo_lora = None
         mystic_lora = None
         if lora_path is not None and str(lora_path).strip():
-            from .h3_comfy_lora import H3ComfyTurboLoRA
-            turbo_lora = H3ComfyTurboLoRA(lora_path, strength=lora_strength)
+            from .h3_turbo_lora_router import load_h3_turbo_lora
+            turbo_lora = load_h3_turbo_lora(lora_path, strength=lora_strength)
         if mystic_lora_path is not None and str(mystic_lora_path).strip():
             from .h3_mystic_lora import MysticV5LoRA
             mystic_lora = MysticV5LoRA(mystic_lora_path, strength=mystic_lora_strength)
