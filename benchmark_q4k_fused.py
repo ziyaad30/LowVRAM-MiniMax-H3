@@ -23,6 +23,7 @@ import torch
 import triton
 import triton.language as tl
 
+from management.settings import SETTINGS
 from engine.h3_stream_linear import GGUF, TiledGGUFLinear, TYPE_Q4_K
 
 
@@ -118,14 +119,12 @@ def fused_projection(gguf, name: str, x: torch.Tensor, row_tile: int = 16):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--gguf", required=True, help="Path to the Q4_K GGUF checkpoint.")
+    parser.add_argument("--gguf", default=str(SETTINGS.model_path), help="H3 GGUF checkpoint path.")
     parser.add_argument("--tensor", default="blocks.0.mlp.fc1.weight")
     parser.add_argument("--tokens", type=int, default=5453)
     parser.add_argument("--row-tile", type=int, default=128)
     parser.add_argument("--repeats", type=int, default=2)
     args = parser.parse_args()
-    if not args.gguf:
-        raise RuntimeError("Set --gguf to the H3 GGUF checkpoint path.")
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA is required.")
     torch.manual_seed(20261211)
