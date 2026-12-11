@@ -89,7 +89,7 @@ def _q4k_fused_mm(
         q = tl.where(half[:, None] == 0, qbyte & 15, qbyte >> 4)
         w = (d * scale.to(tl.float32)) * q.to(tl.float32) - (dmin * minimum.to(tl.float32))
         w = tl.where(k[:, None] < IN_WIDTH, w, 0.0)
-        acc += tl.dot(x, tl.trans(w), input_precision="ieee")
+        acc += tl.dot(x, w, input_precision="ieee")
 
     tl.store(Y + mt[:, None] * ROWS + nr[None, :], acc,
              (mt[:, None] < TOKENS) & (nr[None, :] < ROWS))
@@ -109,11 +109,16 @@ def fused_projection(gguf, name: str, x: torch.Tensor, row_tile: int = 16):
     for first in range(0, tensor.output_rows, row_tile):
         rows = min(row_tile, tensor.output_rows - first)
         raw = gguf.read_tensor_rows(name, first, rows)
-        packed = torch.from_numpy(np.frombuffer(raw, dtype=np.uint8).copy()).to(device)
+        try:
+            packed_host = np.frombuffer(raw, dtype=np.uint8).copy()
+        finally:
+            raw.release()
+        packed = torch.from_numpy(packed_host).to(device)
         _q4k_fused_mm[(triton.cdiv(tokens, 16), triton.cdiv(rows, 16))](
             x, packed, output, tokens, tensor.input_width, rows, row_bytes,
             16, 16, 32, num_warps=4, num_stages=1,
         )
+        del packed, packed_host
     return output
 
 
