@@ -188,7 +188,7 @@ geometry();refresh();
 </script></body></html>"""
 
 test_app.PORT = 7876
-test_app.app.config["MAX_CONTENT_LENGTH"] = 21 * 1024 * 1024
+test_app.app.config["MAX_CONTENT_LENGTH"] = 41 * 1024 * 1024
 
 # Inject the optional uploaded image into the existing pipeline call only for
 # this worker thread. The original T2V worker, pipeline, and production files
