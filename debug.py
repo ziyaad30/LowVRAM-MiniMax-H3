@@ -117,8 +117,9 @@ def coarsen_kv_32_to_64(route):
     old_tiles = int(route.indices.shape[-1])
     new_tiles = (old_tiles + 1) // 2
     live = torch.arange(slots, device=indices.device).view(1,1,1,-1) < counts.unsqueeze(-1)
-    selected = torch.zeros((b,h,nq,new_tiles), dtype=torch.bool, device=indices.device)
-    selected.scatter_(-1, (indices // 2).clamp(0,new_tiles-1), live)
+    hits = torch.zeros((b,h,nq,new_tiles), dtype=torch.int32, device=indices.device)
+    hits.scatter_add_(-1, (indices // 2).clamp(0,new_tiles-1), live.to(torch.int32))
+    selected = hits > 0
     candidates = torch.arange(new_tiles, dtype=torch.int32, device=indices.device)
     packed = torch.where(selected, candidates.view(1,1,1,-1), torch.full((),new_tiles,dtype=torch.int32,device=indices.device)).sort(-1).values
     new_counts = selected.sum(-1,dtype=torch.int32)
@@ -139,9 +140,10 @@ def run_geometry_case():
         torch.cuda.synchronize()
         _, times = median_time(lambda: native.block_sparse_int8_attention_from_prequantized(carrier,route,output_layout=native.OUTPUT_NHD,validate_geometry=True))
         return {'geometry':label,'median_s':round(statistics.median(times),4),'runs_s':times,'route_slots':int(route.counts.float().mean().item())}
-    results = [bench(route32,'64Qx32KV')]
-    route64 = coarsen_kv_32_to_64(route32)
     from engine.h3_sparse_native import selftest
+    base_ok = bool(selftest.sparse_geometry_check(64,32,q.device))
+    results = [bench(route32,'64Qx32KV')] if base_ok else [{'geometry':'64Qx32KV','available':False}]
+    route64 = coarsen_kv_32_to_64(route32)
     for qt,kt in ((64,64),(128,64)):
         try:
             available = bool(selftest.sparse_geometry_check(qt,kt,q.device))
