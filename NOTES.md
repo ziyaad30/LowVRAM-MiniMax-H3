@@ -211,3 +211,32 @@ Use this checklist:
 - Cause: `mandatory_count` / `optional_count` are already indexed only over video query tiles (the geometry builder creates query rows from `q0` to `nq`). The new code mistakenly sliced `optional_count[:, :, q0:]` a second time when calculating selected frame ranks. That shortened the query dimension (e.g. 80 → 74) and no longer matched `frame_scores`.
 - Fix pushed in `exp_vdn_sparse_attention.py`: use `optional_count` directly; do not slice by `q0` again. No algorithm or settings changed.
 - Commit: `4ff27b9`. File was fetched again after the update to verify. Runtime still needs user's rerun.
+
+
+## 13. Bounded frame-candidate routing — plain-language explanation (2026-12-11)
+
+Purpose: reduce the work spent deciding which video frames should attend to which other frames, especially as frame count grows.
+
+### Before this change
+- For each video query tile, the router compared its pooled query against practically all video key tiles to find globally useful connections.
+- Splitting those comparisons into chunks (for example, `query_chunk=64`) limited temporary memory, but still performed the same broad all-pairs search. Smaller chunks did not remove the underlying amount of comparison work.
+
+### After this change
+- The router first chooses up to 16 representative frames spread across the video.
+- It scores a query tile against those representatives rather than every video key tile.
+- It can select up to 8 global candidate frames for that query.
+- It still includes the local temporal window and first/last-frame anchors, and retains dense access to non-video keys (such as text/audio).
+- The selected global frames contribute their overlapping key tiles to the sparse route.
+
+A simple analogy: previously, each frame effectively searched the whole crowd; now it checks a small set of representatives, while still keeping nearby people and the important first/last positions in view.
+
+### What this is expected to achieve — and what it does not prove
+- Expected: reduce global routing-score work and improve scaling for longer videos.
+- Not proven yet: faster end-to-end video generation on the user's GTX 1650. Only a same-settings user run can establish that.
+- This is an approximation, not an exact reproduction of the old all-key top-k selection. Some useful distant-frame connections could be missed; inspect both visual and audio quality.
+- The route representation still creates dense query-by-key-shaped route/mask structures. If end-to-end time remains close to the previous ~14-minute 608×320, 90-frame, 4-step baseline, the next investigation is those remaining dense route-construction allocations—not another round of query-chunk-size tuning.
+
+### Current test status
+- The first-run dimension mismatch (74 vs 80) was traced to slicing `optional_count` twice and fixed by using it directly (see section 12).
+- The fix was fetched and verified in the repository, but the corrected version has not yet been confirmed by a successful user runtime run.
+- Next useful evidence: run `proto_beta_app.py` with the same 608×320, 90-frame, 4-step settings as the previous baseline; report elapsed time and whether visual/audio quality is acceptable. Do not call the change a speedup until that comparison is complete.
