@@ -23,7 +23,7 @@ from engine.h3_sparse_native import int8_attention as native
 DISPLAY_FRAMES = 90
 FPS = 24
 TEXT_ROWS = 23
-VIDEO_BUDGET = 0.30
+VIDEO_BUDGETS = (0.15, 0.20, 0.25, 0.30)
 WINDOW_RADIUS = 1
 WARM_RUNS = 3
 TOKENS_PER_FRAME_CASES = (190, 225)
@@ -42,7 +42,7 @@ def median_time(fn, runs=WARM_RUNS):
     return result, [round(x, 4) for x in values]
 
 
-def run_case(tokens_per_frame: int, latent_frames: int, audio_rows: int) -> dict:
+def run_case(tokens_per_frame: int, latent_frames: int, audio_rows: int, video_budget: float) -> dict:
     video_start = TEXT_ROWS + audio_rows
     sequence = video_start + latent_frames * tokens_per_frame
     device = torch.device("cuda")
@@ -56,7 +56,7 @@ def run_case(tokens_per_frame: int, latent_frames: int, audio_rows: int) -> dict
     route, route_times = median_time(lambda: router.build_frame_aware_route(
         q, k, video_start=video_start,
         tokens_per_frame=tokens_per_frame,
-        video_budget=VIDEO_BUDGET, window_radius=WINDOW_RADIUS,
+        video_budget=video_budget, window_radius=WINDOW_RADIUS,
     ))
 
     # One setup/warm-up call, then time quantization independently.
@@ -83,6 +83,7 @@ def run_case(tokens_per_frame: int, latent_frames: int, audio_rows: int) -> dict
     video_counts = route.counts[..., q0:].to(torch.float32)
     result = {
         "tokens_per_frame": tokens_per_frame,
+        "video_budget": video_budget,
         "sequence_rows": sequence,
         "video_query_tiles": int(route.counts.shape[-1] - q0),
         "key_tiles_total": int((sequence + 31) // 32),
@@ -114,14 +115,14 @@ def main() -> None:
     latent_frames = ((DISPLAY_FRAMES - 5) // 17) * 5 + 2
     audio_rows = round(DISPLAY_FRAMES / float(FPS) * 40.0) * 2
 
-    # Keep the same synthetic shapes/settings across both cases except for
-    # spatial tokens/frame. Reset only the route geometry cache between cases.
+    # Sweep route budget at both geometries, rebuilding the route for each case.
     cases = []
     for tokens_per_frame in TOKENS_PER_FRAME_CASES:
-        router._ROUTE_GEOMETRY_CACHE.clear()
-        router._ROUTE_CACHE_MISS_REPORTED = False
-        router._ROUTE_CACHE_HIT_REPORTED = False
-        cases.append(run_case(tokens_per_frame, latent_frames, audio_rows))
+        for video_budget in VIDEO_BUDGETS:
+            router._ROUTE_GEOMETRY_CACHE.clear()
+            router._ROUTE_CACHE_MISS_REPORTED = False
+            router._ROUTE_CACHE_HIT_REPORTED = False
+            cases.append(run_case(tokens_per_frame, latent_frames, audio_rows, video_budget))
 
     print(json.dumps({
         "status": "PASS",
@@ -131,7 +132,7 @@ def main() -> None:
         "latent_frames": latent_frames,
         "text_rows": TEXT_ROWS,
         "audio_rows": audio_rows,
-        "video_budget": VIDEO_BUDGET,
+        "video_budgets": VIDEO_BUDGETS,
         "warm_runs": WARM_RUNS,
         "cases": cases,
         "note": "Synthetic timings isolate stages; not end-to-end generation timings.",
