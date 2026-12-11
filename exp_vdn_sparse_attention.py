@@ -206,7 +206,7 @@ def build_frame_aware_route(
         selected_tiles = sampled_frame_tiles[top_ids]
         valid_tiles = (
             (frame_ranks < torch.div(
-                optional_count[:, :, q0:] + max_tiles_per_frame - 1,
+                optional_count + max_tiles_per_frame - 1,
                 max_tiles_per_frame,
                 rounding_mode="floor",
             ).clamp(max=frame_topk).unsqueeze(-1).unsqueeze(-1))
