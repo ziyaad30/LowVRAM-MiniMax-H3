@@ -7,6 +7,7 @@ from safetensors import safe_open
 
 from .h3_comfy_lora import H3ComfyTurboLoRA, TARGETS
 from .h3_larry_pruned_lora import H3LarryPrunedTurboLoRA
+from .h3_majestic_lora import MajesticV32LoRA
 
 
 def _larry_pruned_inventory(path: Path) -> bool:
