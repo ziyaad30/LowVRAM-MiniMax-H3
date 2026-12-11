@@ -103,6 +103,7 @@ class MysticV5LoRA:
         self.tensor_count = len(expected)
         self.block_count = NUM_BLOCKS
         self.global_targets = list(GLOBALS)
+        self._logged_global_loads = set()
 
     def _load_pair(self, base: str, device):
         with safe_open(str(self.path), framework="pt", device="cpu") as f:
@@ -121,6 +122,12 @@ class MysticV5LoRA:
         if scope != "blocks" or not 0 <= int(index) < NUM_BLOCKS:
             raise ValueError(f"Mystic-V5 supports blocks 0-{NUM_BLOCKS - 1}, got {scope}:{index}")
         prefix = self._block_prefix(index)
+        if int(index) == 0:
+            print(
+                f"[H3 Mystic-V5 LoRA] Loading transformer adapter factors onto {device} "
+                f"(block 0/{NUM_BLOCKS - 1}; one block at a time).",
+                flush=True,
+            )
         pairs, scales = {}, {}
         for target in TARGETS:
             a, b = self._load_pair(f"{prefix}.{target}", device)
@@ -145,6 +152,12 @@ class MysticV5LoRA:
 
     @torch.inference_mode()
     def load_global(self, target: str, device="cpu"):
+        if target not in self._logged_global_loads:
+            print(
+                f"[H3 Mystic-V5 LoRA] Loading global audio adapter '{target}' onto {device}.",
+                flush=True,
+            )
+            self._logged_global_loads.add(target)
         a, b = self._load_pair(self._global_prefix(target), device)
         return MysticGlobalAdapter(a, b, self.scale, device)
 
