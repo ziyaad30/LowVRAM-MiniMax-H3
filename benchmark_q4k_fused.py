@@ -66,9 +66,9 @@ def _q4k_fused_mm(
         d = tl.cast(d_bits, tl.float16, bitcast=True).to(tl.float32)
         dmin = tl.cast(m_bits, tl.float16, bitcast=True).to(tl.float32)
 
-        s0 = tl.load(PACKED + base + 4 + scale_index[None, :], nr[None, :] < ROWS, other=0).to(tl.int32)
-        s_hi = tl.load(PACKED + base + 4 + (scale_index + 4)[None, :], nr[None, :] < ROWS, other=0).to(tl.int32)
-        s_lo = tl.load(PACKED + base + 4 + (scale_index - 4)[None, :], nr[None, :] < ROWS, other=0).to(tl.int32)
+        s0 = tl.load(PACKED + base + 4 + scale_index[:, None], nr[None, :] < ROWS, other=0).to(tl.int32)
+        s_hi = tl.load(PACKED + base + 4 + (scale_index + 4)[:, None], nr[None, :] < ROWS, other=0).to(tl.int32)
+        s_lo = tl.load(PACKED + base + 4 + (scale_index - 4)[:, None], nr[None, :] < ROWS, other=0).to(tl.int32)
 
         scale = tl.where(
             scale_index[None, :] < 4,
@@ -119,10 +119,10 @@ def fused_projection(gguf, name: str, x: torch.Tensor, row_tile: int = 16):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--gguf", default=SETTINGS.get("MODEL_PATH", ""))
+    parser.add_argument("--gguf", default=str(SETTINGS.model_path))
     parser.add_argument("--tensor", default="blocks.0.mlp.fc1.weight")
     parser.add_argument("--tokens", type=int, default=5453)
-    parser.add_argument("--row-tile", type=int, default=16)
+    parser.add_argument("--row-tile", type=int, default=128)
     parser.add_argument("--repeats", type=int, default=2)
     args = parser.parse_args()
     if not args.gguf:
