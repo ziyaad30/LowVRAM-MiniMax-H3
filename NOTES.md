@@ -307,3 +307,11 @@ A simple analogy: previously, each frame effectively searched the whole crowd; n
 - The existing `debug.py` synthetic kernel benchmarks intentionally keep `validate_geometry=False` to isolate candidate kernel timings; this is diagnostic-only and does not change the production gate.
 - **Not yet CUDA-verified:** GitHub-side inspection confirms the missing imports now resolve to local files, but only a run on the user's GTX 1650 can prove the native 64Q x 32KV self-test passes. If it fails, keep validation enabled and inspect the compact failure detail rather than restoring the bypass.
 - Commits: `64546a9` (restore self-test), `45f1ca7` (enable production geometry validation), followed by standalone cleanup.
+
+
+## 20. Enforce native validation in the beta runtime router (2026-12-11)
+
+- Traced the actual beta call path: `proto_beta_app.py` monkey-patches `test_app` to call `exp_vdn_sparse_attention.sparse_video_attention()`. The bounded frame-aware router is therefore the production beta route; it was not disconnected.
+- Found the real integration defect: both the experimental generation call and its smoke test passed `validate_geometry=False`, bypassing the self-test gate even though the standalone adapter had been changed to validate geometry.
+- Changed both calls to `validate_geometry=True`. The actual 64Q x 32KV route now goes through the restored device self-test before native execution. No route algorithm, token budget, generation setting, or production tile geometry was changed.
+- User's GTX 1650 self-test result already confirms the 64Q x 32KV geometry passes numerically. The beta runtime must still be exercised after this change to confirm the integrated path.
