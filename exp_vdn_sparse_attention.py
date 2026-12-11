@@ -73,7 +73,10 @@ def build_frame_aware_route(
         return parts[0] if len(parts) == 1 else torch.cat(parts, -2)
 
     qs, ks = mean_pool(q, qt), mean_pool(k, kt)
-    scores = torch.matmul(qs[:, :, q0:, :], ks[:, :, k0:, :].transpose(-1, -2))
+    # Score every query/key pair exactly, but bound the score tensor to a
+    # small query chunk instead of materializing the full Q_video x K_video matrix.
+    # Chunking changes memory use, not the candidate set or routing decisions.
+    query_chunk = 16
 
     # Every video key tile is represented by its token interval. This handles
     # frame boundaries that do not line up with the 32-token key tile size.
@@ -119,17 +122,25 @@ def build_frame_aware_route(
         device=q.device, dtype=torch.bool,
     )
     if max_optional:
-        candidate_scores = scores[:, :, :, :].masked_fill(
-            mandatory_bh, -torch.inf
-        )
-        _top_scores, top_ids = torch.topk(candidate_scores, k=min(max_optional, nvideo_keys), dim=-1)
-        ranks = torch.arange(top_ids.shape[-1], device=q.device)
-        valid = ranks.view(1, 1, 1, -1) < optional_count.view(1, 1, -1, 1)
-        optional.scatter_(
-            -1,
-            top_ids,
-            valid.expand(b, heads, -1, -1).to(torch.bool),
-        )
+        top_k = min(max_optional, nvideo_keys)
+        ranks = torch.arange(top_k, device=q.device)
+        video_queries = qs[:, :, q0:, :]
+        video_keys_t = ks[:, :, k0:, :].transpose(-1, -2)
+        for q_begin in range(0, video_queries.shape[-2], query_chunk):
+            q_end = min(q_begin + query_chunk, video_queries.shape[-2])
+            scores = torch.matmul(
+                video_queries[:, :, q_begin:q_end, :], video_keys_t
+            )
+            chunk_mandatory = mandatory_bh[:, :, q_begin:q_end, :]
+            scores.masked_fill_(chunk_mandatory, -torch.inf)
+            _top_scores, top_ids = torch.topk(scores, k=top_k, dim=-1)
+            valid = ranks.view(1, 1, 1, -1) < optional_count[
+                :, :, q_begin:q_end
+            ].unsqueeze(-1)
+            optional[:, :, q_begin:q_end, :].scatter_(
+                -1, top_ids, valid.expand(b, heads, -1, -1)
+            )
+            del scores, _top_scores, top_ids
 
     keep_video = mandatory_bh | optional
     # Non-video keys remain dense, preserving text/audio and the partial tile
