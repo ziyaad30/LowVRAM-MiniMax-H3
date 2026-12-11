@@ -1,7 +1,7 @@
 """Inspect Larryvrh's original MiniMax-H3 Turbo LoRA without loading it into RAM/GPU.
 
-Run with the PyCharm Run button from the repository root.
-Edit LARRY_LORA_PATH if the file is stored elsewhere.
+Run with the PyCharm Run button from any working directory.
+The default path matches the existing models\loras location.
 
 This is a diagnostic only: it does not modify the active Turbo loader, model,
 checkpoint, or application. It reads safetensors headers/shapes via get_slice().
@@ -16,7 +16,7 @@ from safetensors import safe_open
 
 # Point this at the original Larry v4 EMA file.
 LARRY_LORA_PATH = Path(
-    r"models\loras\minimax_h3_turbo_v4_step600_ema.safetensors"
+    r"C:\Users\User\PycharmProjects\pythonProject\models\loras\minimax_h3_turbo_v4_step600_ema.safetensors"
 )
 
 HIDDEN = 5376
