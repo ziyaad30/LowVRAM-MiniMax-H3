@@ -120,6 +120,16 @@ def build_frame_aware_route(
             f"tokens_per_frame={tokens_per_frame}; refusing guessed frame boundaries."
         )
 
+    nq, nk = math.ceil(seq / qt), math.ceil(seq / kt)
+    q0, k0 = math.ceil(video_start / qt), math.ceil(video_start / kt)
+    nvideo_keys = nk - k0
+    if nvideo_keys <= 1 or float(video_budget) >= 1.0:
+        dense = torch.arange(nk, device=q.device, dtype=torch.int32)
+        delta = torch.cat((dense[:1], dense[1:] - dense[:-1]))
+        idx = delta.view(1, 1, 1, -1).expand(b, heads, nq, -1).contiguous()
+        counts = torch.full((b, heads, nq), nk, device=q.device, dtype=torch.int32)
+        return native.BlockSparseRoute(idx, counts, qt, kt, "delta")
+
     nq, nk, q0, k0, nvideo_keys, key_ids, mandatory, cached_mandatory_count = (
         _get_route_geometry(seq, video_start, tokens_per_frame, window_radius, q.device)
     )
