@@ -120,6 +120,7 @@ def run_case(tokens_per_frame: int, latent_frames: int, audio_rows: int, video_b
 
 
 def coarsen_kv_32_to_64(route):
+    from engine.h3_sparse_native import int8_attention as native
     absolute = route.to_absolute()
     indices = absolute.indices.to(torch.int64)
     counts = absolute.counts.to(torch.int64)
