@@ -203,3 +203,11 @@ Use this checklist:
 - Runtime diagnostic now reports `global_frame_candidates=16` and `max_selected_global_frames=8`; the old `query_chunk` argument is retained only for call-site compatibility and no longer controls routing.
 - Do not claim this has been GPU/runtime tested. The user must run the existing experimental launcher with the same prompt/settings and report elapsed time plus visual/audio quality, ideally comparing the same frame count and settings against the previous baseline.
 - Latest pushed code commits: `eaf55c0` (bounded candidate routing) and `f7687ef` (diagnostic clarification). Notes update follows separately.
+
+
+## 12. Bounded-router first-run shape bug and fix (2026-12-11)
+
+- User's first run after the bounded frame-candidate routing change failed with: `The size of tensor a (74) must match the size of tensor b (80) at non-singleton dimension 2`.
+- Cause: `mandatory_count` / `optional_count` are already indexed only over video query tiles (the geometry builder creates query rows from `q0` to `nq`). The new code mistakenly sliced `optional_count[:, :, q0:]` a second time when calculating selected frame ranks. That shortened the query dimension (e.g. 80 → 74) and no longer matched `frame_scores`.
+- Fix pushed in `exp_vdn_sparse_attention.py`: use `optional_count` directly; do not slice by `q0` again. No algorithm or settings changed.
+- Commit: `4ff27b9`. File was fetched again after the update to verify. Runtime still needs user's rerun.
