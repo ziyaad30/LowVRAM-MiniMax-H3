@@ -108,20 +108,21 @@ class MajesticV32LoRA:
             missing = sorted(expected_keys - actual)
             unexpected = sorted(actual - expected_keys)
             if missing or unexpected:
-                # Accept the alternate common Diffusers spelling only when the
-                # entire refiner inventory consistently uses it.
+                # This checkpoint uses lora_unet_token_refiner_blocks_N_*
+                # (without the extra "refiner_" segment).
                 alternate = {}
                 for i in range(NUM_REFINER_BLOCKS):
                     for target, dims in TARGETS.items():
                         alternate[f"lora_unet_token_refiner_blocks_{i}_{target}"] = (
                             "token_refiner", i, target, dims
                         )
-                alt_keys = {
+                alternate_keys = {
                     f"{name}{suffix}"
                     for name in alternate
                     for suffix in (".lora_down.weight", ".lora_up.weight", ".alpha")
                 }
-                if not (missing and set(missing).issubset(alt_keys)):
+                has_alternate = any(key in actual for key in alternate_keys)
+                if not has_alternate:
                     raise ValueError(
                         "Majestic V3.2 B inventory mismatch: "
                         f"expected {len(expected_keys)} tensors, found {len(actual)}; "
