@@ -71,12 +71,12 @@ def _q4k_fused_mm(
         s_lo = tl.load(PACKED + base + 4 + (scale_index - 4)[:, None], nr[None, :] < ROWS, other=0).to(tl.int32)
 
         scale = tl.where(
-            scale_index[None, :] < 4,
+            scale_index[:, None] < 4,
             s0 & 63,
             (s_hi & 15) | ((s_lo >> 6) << 4),
         )
         minimum = tl.where(
-            scale_index[None, :] < 4,
+            scale_index[:, None] < 4,
             s_hi & 63,
             (s_hi >> 4) | ((s0 >> 6) << 4),
         )
