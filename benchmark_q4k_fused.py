@@ -99,7 +99,7 @@ def _q4k_fused_mm(
 
 
 @torch.inference_mode()
-def fused_projection(gguf, name: str, x: torch.Tensor, row_tile: int = 16):
+def fused_projection(gguf, name: str, x: torch.Tensor, row_tile: int = 128, bm: int = 16, bn: int = 16, bk: int = 32):
     tensor = gguf.tensors[name]
     if tensor.ggml_type != TYPE_Q4_K:
         raise ValueError(f"{name} is not Q4_K (type={tensor.ggml_type})")
@@ -117,10 +117,10 @@ def fused_projection(gguf, name: str, x: torch.Tensor, row_tile: int = 16):
         finally:
             raw.release()
         packed = torch.from_numpy(packed_host).to(device)
-        _q4k_fused_mm[(triton.cdiv(tokens, 16), triton.cdiv(rows, 16))](
+        _q4k_fused_mm[(triton.cdiv(tokens, bm), triton.cdiv(rows, bn))](
             x, packed, output, tokens, tensor.input_width, rows,
             tensor.output_rows, first, row_bytes,
-            16, 16, 32, num_warps=4, num_stages=1,
+            bm, bn, bk, num_warps=4, num_stages=1,
         )
         del packed, packed_host
     return output
@@ -132,6 +132,9 @@ def main():
     parser.add_argument("--tensor", default="blocks.0.mlp.fc1.weight")
     parser.add_argument("--tokens", type=int, default=5453)
     parser.add_argument("--row-tile", type=int, default=128)
+    parser.add_argument("--bm", type=int, default=16, help="Triton token tile.")
+    parser.add_argument("--bn", type=int, default=16, help="Triton output-row tile.")
+    parser.add_argument("--bk", type=int, default=32, help="Triton reduction tile.")
     parser.add_argument("--repeats", type=int, default=2)
     args = parser.parse_args()
     if not torch.cuda.is_available():
@@ -153,7 +156,7 @@ def main():
         baseline_s = time.perf_counter() - t0
 
         # Warm up Triton compilation and verify numerical parity before timing.
-        actual = fused_projection(gguf, args.tensor, x, args.row_tile)
+        actual = fused_projection(gguf, args.tensor, x, args.row_tile, args.bm, args.bn, args.bk)
         torch.cuda.synchronize()
         max_abs = float((actual - expected).abs().max().item())
         scale = max(float(expected.abs().max().item()), 1.0)
@@ -167,7 +170,7 @@ def main():
             gc.collect()
             torch.cuda.synchronize()
             start = time.perf_counter()
-            actual = fused_projection(gguf, args.tensor, x, args.row_tile)
+            actual = fused_projection(gguf, args.tensor, x, args.row_tile, args.bm, args.bn, args.bk)
             torch.cuda.synchronize()
             samples.append(time.perf_counter() - start)
         print(json.dumps({
@@ -177,6 +180,7 @@ def main():
             "input_width": t.input_width,
             "output_rows": t.output_rows,
             "row_tile": args.row_tile,
+            "triton_tile": [args.bm, args.bn, args.bk],
             "baseline_seconds": round(baseline_s, 4),
             "fused_seconds": [round(v, 4) for v in samples],
             "fused_median_seconds": round(float(np.median(samples)), 4),
