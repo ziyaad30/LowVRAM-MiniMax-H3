@@ -252,3 +252,19 @@ A simple analogy: previously, each frame effectively searched the whole crowd; n
 - User can change the constants at the top of `debug.py` for a different T2V geometry. Keep output to the single compact JSON record.
 - **Requested result:** run `debug.py` once in the normal `wan_312_triton32` environment and paste the final JSON line. This will show whether route construction itself is expensive and which dense tensors/ops account for allocation pressure before any optimization is attempted.
 - This is a diagnostic script only. No router or generation implementation has been modified, and no speedup is claimed until the measurements are reviewed.
+
+
+## 15. Reusable sparse-attention stage diagnostic — 2026-12-11
+
+- Extended the existing root-level `debug.py`; do not create another one-off diagnostic script.
+- The script now compares 190 and 225 spatial tokens/frame at the same 90 displayed-frame geometry, using synthetic CUDA Q/K/V tensors.
+- It reports separately:
+  - Frame-aware route-build time.
+  - INT8 Q/K/V quantization time.
+  - Native INT8 sparse-attention call time.
+  - Average and maximum selected key tiles per video query tile.
+- Each stage has one warm-up where needed and three timed runs. The first native attention call is excluded from timing to avoid including one-time DLL/kernel setup.
+- The script does not load model weights, start Flask, run generation, modify runtime settings, or write files. It does load/use the native attention DLL because measuring the actual sparse kernel requires it.
+- Output is one compact JSON line. Run with the existing `wan_312_triton32` environment and paste that line.
+- These are synthetic stage-isolation measurements, not end-to-end generation timings. Compare the two cases to identify whether the additional spatial tokens primarily increase routing, quantization, or native attention cost. Do not change runtime code until the result is reviewed.
+- Commit: `7d2d8cb` (debug script extension); notes update follows.
