@@ -1,7 +1,7 @@
 # MiniMax-H3 Studio — Working Notes
 
 **Repository:** `ziyaad30/LowVRAM-MiniMax-H3`  
-**Active branch:** `experiment/exact-chunked-routing`  
+**Active branch:** `clean/proto-beta-runtime`  
 **Last updated:** 2026-12-11  
 **Purpose:** Persistent handover notes. Read this before changing code or asking the user to repeat project context.
 
