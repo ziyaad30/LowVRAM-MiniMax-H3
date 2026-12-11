@@ -88,7 +88,7 @@ def build_frame_aware_route(
     window_radius: int = 1,
     query_chunk: int | None = None,
 ):
-    """Build the native delta-encoded route for [B,H,S,D] Q/K tensors."""
+    """Build a native route using bounded global frame candidates plus local anchors."""
     if q.ndim != 4 or q.shape != k.shape:
         raise ValueError("Expected matching Q/K tensors shaped [B,H,S,D].")
     if q.shape[-1] != 128:
@@ -103,11 +103,9 @@ def build_frame_aware_route(
     if not math.isfinite(float(video_budget)) or not 0.05 <= float(video_budget) <= 1.0:
         raise ValueError("video_budget must be between 0.05 and 1.0.")
 
-    if query_chunk is None:
-        query_chunk = ROUTE_QUERY_CHUNK
-    if isinstance(query_chunk, bool) or int(query_chunk) != query_chunk or not 1 <= int(query_chunk) <= 128:
-        raise ValueError("query_chunk must be an integer from 1 to 128.")
-    query_chunk = int(query_chunk)
+    # Retain query_chunk for call-site compatibility; bounded frame routing no longer uses it.
+    if query_chunk is not None and (isinstance(query_chunk, bool) or int(query_chunk) != query_chunk or not 1 <= int(query_chunk) <= 128):
+        raise ValueError("query_chunk must be an integer from 1 to 128 when supplied.")
 
     qt, kt = 64, 32
     video_start = int(video_start)
@@ -273,7 +271,7 @@ def sparse_video_attention(
     if not _ROUTE_RUNTIME_REPORTED:
         print(
             f"[H3 ROUTE] frame-aware sparse router ACTIVE; "
-            f"query_chunk={ROUTE_QUERY_CHUNK}; q_shape={tuple(qh.shape)}",
+            f"global_frame_candidates=16; max_selected_global_frames=8; q_shape={tuple(qh.shape)}",
             flush=True,
         )
         _ROUTE_RUNTIME_REPORTED = True
