@@ -293,3 +293,16 @@ A simple analogy: previously, each frame effectively searched the whole crowd; n
 - The first geometry diagnostic incorrectly passed `validate_geometry=True`. That invokes `_runtime_sparse_route`, which imports `engine.h3_sparse_native.selftest`; this repository does not contain `selftest.py`, so the benchmark failed before reaching the native kernel.
 - Corrected both warm-up and timed benchmark calls in `debug.py` to `validate_geometry=False`, matching the existing production adapter. The known production geometry is exercised directly; candidate geometries are tested by the native call itself and errors are reported per candidate.
 - No production files changed. This corrects the diagnostic only; it does not implement the missing optional geometry self-test module.
+
+
+## 19. Restore native self-test and enforce production geometry validation (2026-12-11)
+
+- Root cause: `engine/h3_sparse_native/int8_attention.py` imports `.selftest` for dense availability, sparse geometry checks, packed dense checks, and chunk-scaled-V checks, but this standalone package did not contain `selftest.py`. The native adapter therefore had unresolved runtime imports whenever those validation paths were used.
+- Restored the numerical self-test implementation from the previously referenced `Zironic/H3-Optimizations` source, adapting its cache key to this standalone loader and removing optional fused-Q/V-staging test dependencies that are not shipped in this repository.
+- The standalone adapter's actual production route is **64Q x 32KV**, not the upstream project's 64Q x 64KV / 128Q x 64KV production geometry. The self-test production gate now checks 64Q x 32KV specifically; it does not approve production based on an unrelated geometry.
+- Restored dense INT8-vs-FP32-SDPA checking and per-geometry full-route numerical checks. Geometry failures are recorded independently; the production gate requires the actual 64Q x 32KV geometry to pass.
+- Changed `engine/h3_sparse_native/attention.py` to request `validate_geometry=True`. Production no longer bypasses the device self-test. The first use performs the self-test and refuses the native route if its real production geometry fails.
+- Chunk-scaled V remains fail-closed because this standalone repo does not include the matching Python V-staging producer; the established safe path remains in use. No false PASS is returned.
+- The existing `debug.py` synthetic kernel benchmarks intentionally keep `validate_geometry=False` to isolate candidate kernel timings; this is diagnostic-only and does not change the production gate.
+- **Not yet CUDA-verified:** GitHub-side inspection confirms the missing imports now resolve to local files, but only a run on the user's GTX 1650 can prove the native 64Q x 32KV self-test passes. If it fails, keep validation enabled and inspect the compact failure detail rather than restoring the bypass.
+- Commits: `64546a9` (restore self-test), `45f1ca7` (enable production geometry validation), followed by standalone cleanup.
