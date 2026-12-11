@@ -55,14 +55,6 @@ def load_h3_turbo_lora(path: str | Path, strength: float = 1.0):
     if not resolved.is_file():
         raise FileNotFoundError(f"Turbo LoRA not found: {resolved}")
 
-    if _majestic_inventory(resolved):
-        print(
-            "[H3 Turbo LoRA Router] Detected Majestic lora_unet down/up schema; "
-            "selecting per-module-alpha loader.",
-            flush=True,
-        )
-        return MajesticV32LoRA(resolved, strength=strength)
-
     if _larry_pruned_inventory(resolved):
         print(
             "[H3 Turbo LoRA Router] Detected Larry-pruned ComfyUI schema "
