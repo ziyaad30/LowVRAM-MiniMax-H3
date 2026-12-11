@@ -27,6 +27,7 @@ VIDEO_BUDGETS = (0.15, 0.20, 0.25, 0.30)
 WINDOW_RADIUS = 1
 WARM_RUNS = 3
 TOKENS_PER_FRAME_CASES = (190, 225)
+RUN_NATIVE_SELFTEST_ONLY = False  # Set True to verify production 64Q x 32KV validation.
 # ----------------------------------------------------------------------
 
 
@@ -158,6 +159,40 @@ def run_geometry_case():
 def main() -> None:
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA is required.")
+
+    if RUN_NATIVE_SELFTEST_ONLY:
+        from engine.h3_sparse_native import attention, selftest
+        passed, detail = selftest._load_result(torch.device("cuda"), force=True)
+        smoke = None
+        smoke_error = None
+        if passed:
+            try:
+                smoke = attention.smoke_test()
+            except Exception as exc:
+                smoke_error = f"{type(exc).__name__}: {exc}"
+        compact = {
+            key: detail.get(key)
+            for key in (
+                "int8_vs_sdpa_rel_l2",
+                "dense_int8_passed",
+                "full_route_numerical_health",
+                "full_route_passed",
+                "production_sparse_passed",
+                "geometry_errors",
+                "error",
+            )
+            if key in detail
+        }
+        print(json.dumps({
+            "status": "PASS" if passed and smoke and smoke.get("passed") else "FAIL",
+            "test": "native self-test + validated production 64Q x 32KV smoke",
+            "device": torch.cuda.get_device_name(0),
+            "selftest": compact,
+            "production_smoke": smoke,
+            "smoke_error": smoke_error,
+        }, separators=(",", ":")), flush=True)
+        return
+
     latent_frames = ((DISPLAY_FRAMES - 5) // 17) * 5 + 2
     audio_rows = round(DISPLAY_FRAMES / float(FPS) * 40.0) * 2
 
