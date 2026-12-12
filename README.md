@@ -31,3 +31,5 @@ Model paths are configured in `management/settings.py`. Model weights and genera
 ## Branch discipline
 
 This branch is the clean working home for Proto Beta. The original experimental branches remain unchanged as historical/reference branches. When adding code, include only runtime dependencies or deliberately maintained documentation/tests.
+
+MANY TODO's HERE
